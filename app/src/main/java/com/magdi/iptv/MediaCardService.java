@@ -18,6 +18,7 @@ public final class MediaCardService extends MediaBrowserServiceCompat {
  private static WeakReference<MediaCardService> running=new WeakReference<>(null);
  private static final MediaCardBinding binding=new MediaCardBinding();
  private MediaSessionCompat session;
+ private int diagnosticPlayback=Integer.MIN_VALUE;
  private boolean available,metadataPublished;
  static final class State {
   final boolean playing,muted,ready;final long position;
@@ -53,7 +54,7 @@ public final class MediaCardService extends MediaBrowserServiceCompat {
    public void onSeekTo(long position){seek(position);}
    public void onPlayFromMediaId(String id,Bundle extras){if(CURRENT.equals(id))command(true);}
   });
-  setSessionToken(session.getSessionToken());session.setActive(true);publish();Diagnostics.event("Media card service connected; no additional audio focus requested");
+  setSessionToken(session.getSessionToken());publish();Diagnostics.event("Media card service connected; no additional audio focus requested");
  }
  private boolean ar(){return getResources().getConfiguration().getLocales().get(0).getLanguage().equals("ar");}
  @Override public BrowserRoot onGetRoot(String pkg,int uid,Bundle hints){
@@ -63,13 +64,13 @@ public final class MediaCardService extends MediaBrowserServiceCompat {
   Diagnostics.event("Media card browser accepted");return new BrowserRoot(ROOT,null);
  }
  @Override public void onLoadChildren(String parent,Result<List<MediaBrowserCompat.MediaItem>> result){
-  if(!ROOT.equals(parent)){result.sendResult(Collections.emptyList());return;}
+  if(!ROOT.equals(parent)||!available){result.sendResult(Collections.emptyList());return;}
   MediaDescriptionCompat description=new MediaDescriptionCompat.Builder().setMediaId(CURRENT).setTitle(ar()?"صوت الفيديو الحالي":"Current video audio").setSubtitle(available?(ar()?"تشغيل وإيقاف مؤقت":"Play and pause"):(ar()?"افتح MM IPTV واختر فيديو أولًا":"Open MM IPTV and choose a video first")).build();
   result.sendResult(Collections.singletonList(new MediaBrowserCompat.MediaItem(description,available?MediaBrowserCompat.MediaItem.FLAG_PLAYABLE:0)));
  }
  private void publish(){
-  if(session==null)return;State state=observations.get(selected.get());boolean now=state!=null&&state.valid(selected.get());
-  if(!metadataPublished||now!=available){metadataPublished=true;session.setMetadata(new MediaMetadataCompat.Builder().putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID,CURRENT).putString(MediaMetadataCompat.METADATA_KEY_TITLE,"MM IPTV").putString(MediaMetadataCompat.METADATA_KEY_ARTIST,now?(ar()?"صوت الفيديو الحالي":"Current video audio"):(ar()?"اختر فيديو في MM IPTV أولًا":"Choose a video in MM IPTV first")).build());}
+  if(session==null)return;State state=observations.get(selected.get());boolean now=state!=null&&state.valid(selected.get())&&state.observed.optJSONObject("item")!=null;
+  if(!metadataPublished||now!=available){metadataPublished=true;session.setMetadata(now?new MediaMetadataCompat.Builder().putString(MediaMetadataCompat.METADATA_KEY_MEDIA_ID,CURRENT).putString(MediaMetadataCompat.METADATA_KEY_TITLE,"MM IPTV").putString(MediaMetadataCompat.METADATA_KEY_ARTIST,now?(ar()?"صوت الفيديو الحالي":"Current video audio"):(ar()?"اختر فيديو في MM IPTV أولًا":"Choose a video in MM IPTV first")).build():null);}
   long actions=0;
   if(now){
    if(state.observed.optBoolean("canPlay"))actions|=PlaybackStateCompat.ACTION_PLAY|PlaybackStateCompat.ACTION_PLAY_FROM_MEDIA_ID;
@@ -82,7 +83,10 @@ public final class MediaCardService extends MediaBrowserServiceCompat {
   }
   String phase=now?state.observed.optString("phase"):"";
   int playback=!now?PlaybackStateCompat.STATE_NONE:Arrays.asList("loading","buffering","seeking","recovering").contains(phase)?PlaybackStateCompat.STATE_BUFFERING:"error".equals(phase)?PlaybackStateCompat.STATE_ERROR:"ended".equals(phase)||"idle".equals(phase)?PlaybackStateCompat.STATE_STOPPED:state.playing?PlaybackStateCompat.STATE_PLAYING:PlaybackStateCompat.STATE_PAUSED;
-  session.setPlaybackState(new PlaybackStateCompat.Builder().setActions(actions).setState(playback,now?state.position:0,playback==PlaybackStateCompat.STATE_PLAYING?1f:0f).build());
+  if(diagnosticPlayback!=playback){diagnosticPlayback=playback;String diagnosticState=playback==PlaybackStateCompat.STATE_PLAYING?"playing":playback==PlaybackStateCompat.STATE_PAUSED?"paused":playback==PlaybackStateCompat.STATE_BUFFERING?"buffering":playback==PlaybackStateCompat.STATE_STOPPED?"stopped":playback==PlaybackStateCompat.STATE_ERROR?"error":"none";Diagnostics.event("Media card observation="+diagnosticState);}
+   session.setPlaybackState(new PlaybackStateCompat.Builder().setActions(actions).setState(playback,now?state.position:0,playback==PlaybackStateCompat.STATE_PLAYING?1f:0f).build());
+  // Keep paused/loading content controllable without activating an empty browser session.
+  if(session.isActive()!=now){session.setActive(now);Diagnostics.event("Media card observation="+(now?"session-active":"session-inactive"));}
   if(now!=available){available=now;notifyChildrenChanged(ROOT);}
  }
  void command(boolean play){
@@ -100,5 +104,5 @@ public final class MediaCardService extends MediaBrowserServiceCompat {
   double duration=state.observed.optDouble("duration",0);if(position<0||!Double.isFinite(duration)||duration<=0||position>duration*1000)return;
   try{CarController.command(new org.json.JSONObject().put("action","seek").put("epoch",state.epoch).put("request",state.request).put("percent",position/(duration*10)));}catch(org.json.JSONException ignored){}
  }
- @Override public void onDestroy(){if(running.get()==this)running=new WeakReference<>(null);if(session!=null){session.setActive(false);session.release();session=null;}Diagnostics.event("Media card service disconnected");super.onDestroy();}
+ @Override public void onDestroy(){if(running.get()==this)running=new WeakReference<>(null);if(session!=null){session.setActive(false);Diagnostics.event("Media card observation=session-inactive");session.release();session=null;}Diagnostics.event("Media card service disconnected");super.onDestroy();}
 }

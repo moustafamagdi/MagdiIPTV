@@ -13,7 +13,7 @@ final class InstallSetup {
   boolean matches(){return error==null&&"com.android.vending".equals(installer)&&knownInitiator(initiator);}
   String text(){return "installer="+clean(installer)+"; initiator="+clean(initiator)+"; lastUpdateTime="+updated+"; metadata="+(error!=null?"UNAVAILABLE":matches()?"MATCH":"MISMATCH")+(error==null?"":"; error="+error);}
  }
- private static boolean knownInitiator(String name){return "com.android.vending".equals(name)||"com.google.android.packageinstaller".equals(name)||"com.android.packageinstaller".equals(name)||"com.samsung.android.packageinstaller".equals(name);}
+ private static boolean knownInitiator(String name){return "com.android.shell".equals(name)||"com.android.vending".equals(name)||"com.google.android.packageinstaller".equals(name)||"com.android.packageinstaller".equals(name)||"com.samsung.android.packageinstaller".equals(name);}
  private static String clean(String s){return s==null?"unknown":s.replaceAll("[^a-zA-Z0-9._-]","?");}
  static Snapshot read(Context c){try{PackageManager pm=c.getPackageManager();InstallSourceInfo source=pm.getInstallSourceInfo(c.getPackageName());return new Snapshot(source.getInstallingPackageName(),source.getInitiatingPackageName(),pm.getPackageInfo(c.getPackageName(),0).lastUpdateTime,null);}catch(Exception e){return new Snapshot(null,null,0,e.getClass().getSimpleName());}}
  static String outcome(Snapshot before,Snapshot after,boolean replaced){
