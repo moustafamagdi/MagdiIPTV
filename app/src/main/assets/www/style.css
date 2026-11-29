@@ -142,3 +142,5 @@ body:not(.controller) .top-actions .library-downloads{float:none;margin:0;min-he
 .filter-row{flex-wrap:wrap}#catalog-order-wrap{flex:1 1 160px;min-width:0}#catalog-order-wrap .select-picker{width:100%;white-space:normal}
 
 .filter-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}.filter-row #category-picker,.filter-row #catalog-order-wrap,.filter-row #catalog-order-picker{width:100%;min-width:0}.filter-row .select-picker{min-height:48px;height:48px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:8px 12px;font-size:14px}#catalog-order-wrap .select-picker{white-space:nowrap}#catalog-order-wrap{display:block}#catalog-order-wrap[hidden]{display:none}#count,#catalog-order-note{grid-column:1/-1}#catalog-order-note{white-space:normal}
+
+.card-copy>strong[dir=auto],.offline-copy>strong[dir=auto],.offline-pick>strong[dir=auto]{display:block;text-align:start;unicode-bidi:isolate}h2[dir=auto],#selection-title[dir=auto]{text-align:start;unicode-bidi:isolate}
