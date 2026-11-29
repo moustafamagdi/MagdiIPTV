@@ -39,7 +39,7 @@ final class OfflineLibrary {
     .put("url",url).put("metered",metered).put("state","queued").put("created",System.currentTimeMillis());
    // Persist intent before enqueue. A crash here leaves a retryable item, never a false completion.
    data.put(token,row);save(data);
-   try{row.put("download",start(row));save(data);}catch(Exception failure){row.put("state","failed");save(data);throw failure;}
+   try{if(new OfflineBudget(manager,data).take())row.put("download",start(row));save(data);}catch(Exception failure){row.put("state","failed");save(data);throw failure;}
    return new JSONObject().put("added",true);
   }
  }
@@ -54,18 +54,19 @@ final class OfflineLibrary {
   return manager.enqueue(request);
  }
  JSONObject list() throws Exception {synchronized(LOCK){
-  JSONObject data=read();JSONArray result=new JSONArray();long used=0;
+  JSONObject data=read();String before=data.toString();OfflineBudget budget=new OfflineBudget(manager,data);JSONArray result=new JSONArray();long used=0;
   List<String> ids=new ArrayList<>();data.keys().forEachRemaining(ids::add);
-  ids.sort((a,b)->Long.compare(data.optJSONObject(b).optLong("created"),data.optJSONObject(a).optLong("created")));
-  for(String id:ids){JSONObject row=data.getJSONObject(id);refresh(row);File f=file(row);used+=f.exists()?f.length():0;if(row.has("segments")){for(int part=0;part<row.getJSONArray("segments").length();part++)used+=OfflineHls.part(directory(),id,part).length();}
+  ids.sort((a,b)->Long.compare(data.optJSONObject(a).optLong("created"),data.optJSONObject(b).optLong("created")));
+  for(String id:ids){JSONObject row=data.getJSONObject(id);refresh(row,budget);File f=file(row);used+=f.exists()?f.length():0;if(row.has("segments"))used+=Math.max(0,row.optLong("bytes"));
    JSONObject safe=new JSONObject();for(String field:new String[]{"token","name","type","ext","group","groupKey","series","season","artwork","state","bytes","total","reason","segmentsDone","segmentsTotal"})if(row.has(field))safe.put(field,row.get(field));result.put(safe);
-  }save(data);return new JSONObject().put("items",result).put("used",used).put("free",directory().getUsableSpace())
+  }if(!before.equals(data.toString()))save(data);JSONArray newest=new JSONArray();for(int i=result.length()-1;i>=0;i--)newest.put(result.get(i));return new JSONObject().put("items",newest).put("used",used).put("free",directory().getUsableSpace())
    .put("metered",context.getSharedPreferences("iptv",0).getBoolean("offlineMetered",false));
  }}
- private void refresh(JSONObject row) throws Exception {
-  if(row.has("segments")){if(Arrays.asList("failed","missing","cancelled").contains(row.optString("state")))return;OfflineHls.refresh(context,manager,directory(),row);return;}
+ private void refresh(JSONObject row,OfflineBudget budget) throws Exception {
+  if(row.has("segments")){if(Arrays.asList("failed","missing","cancelled").contains(row.optString("state")))return;OfflineHls.refresh(context,manager,directory(),row,budget);return;}
   if("ready".equals(row.optString("state"))){if(!file(row).isFile()||file(row).length()!=row.optLong("bytes"))row.put("state","missing");return;}
   if(Arrays.asList("invalid","cancelled","missing").contains(row.optString("state")))return;
+  if(!row.has("download")&&"queued".equals(row.optString("state"))){if(budget.take())row.put("download",start(row));else return;}
   try(Cursor cursor=manager.query(new DownloadManager.Query().setFilterById(row.optLong("download",-1)))){
    if(cursor==null||!cursor.moveToFirst()){row.put("state","failed");return;}
    long bytes=cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
@@ -75,7 +76,7 @@ final class OfflineLibrary {
    row.remove("reason");int causeColumn=cursor.getColumnIndex(DownloadManager.COLUMN_REASON);
    if(causeColumn>=0){int cause=cursor.getInt(causeColumn);if(status==DownloadManager.STATUS_PAUSED)row.put("reason",cause==DownloadManager.PAUSED_QUEUED_FOR_WIFI?"offlineWifi":cause==DownloadManager.PAUSED_WAITING_FOR_NETWORK?"offlineNetwork":"offlineWaiting");else if(status==DownloadManager.STATUS_FAILED)row.put("reason",cause==DownloadManager.ERROR_INSUFFICIENT_SPACE?"offlineSpaceError":cause>=400&&cause<600||cause==DownloadManager.ERROR_HTTP_DATA_ERROR||cause==DownloadManager.ERROR_UNHANDLED_HTTP_CODE?"offlineServerError":"offlineFailed");}
    if(status==DownloadManager.STATUS_SUCCESSFUL){File f=file(row);
-    if("m3u8".equals(row.getString("ext"))){try{if(f.length()>2*1024*1024)throw new OfflineHls.Unsupported("hlsLayout");JSONObject parsed=OfflineHls.parse(new String(java.nio.file.Files.readAllBytes(f.toPath()),java.nio.charset.StandardCharsets.UTF_8),row.getString("url"),row.getString("token"));row.put("segments",parsed.getJSONArray("segments")).put("playlist",parsed.getString("playlist"));OfflineHls.refresh(context,manager,directory(),row);}catch(OfflineHls.Unsupported unsupported){row.put("state","invalid").put("reason",unsupported.reason);}catch(Exception malformed){row.put("state","invalid").put("reason","hlsLayout");}return;}
+    if("m3u8".equals(row.getString("ext"))){try{if(f.length()>2*1024*1024)throw new OfflineHls.Unsupported("hlsLayout");JSONObject parsed=OfflineHls.parse(new String(java.nio.file.Files.readAllBytes(f.toPath()),java.nio.charset.StandardCharsets.UTF_8),row.getString("url"),row.getString("token"));row.put("segments",parsed.getJSONArray("segments")).put("playlist",parsed.getString("playlist"));OfflineHls.refresh(context,manager,directory(),row,budget);}catch(OfflineHls.Unsupported unsupported){row.put("state","invalid").put("reason",unsupported.reason);}catch(Exception malformed){row.put("state","invalid").put("reason","hlsLayout");}return;}
 boolean valid=f.isFile()&&f.length()>0&&(total<0||f.length()==total)&&validHeader(f,row.getString("ext"));
     row.put("state",valid?"ready":"invalid");if(valid)row.put("bytes",f.length());else {manager.remove(row.optLong("download",-1));if(f.exists())f.delete();}
    }else row.put("state",status==DownloadManager.STATUS_FAILED?"failed":status==DownloadManager.STATUS_PAUSED?"waiting":status==DownloadManager.STATUS_RUNNING?"downloading":"queued");
@@ -84,15 +85,22 @@ boolean valid=f.isFile()&&f.length()>0&&(total<0||f.length()==total)&&validHeade
  static boolean validHeader(File f,String ext) throws IOException {try(InputStream in=new FileInputStream(f)){byte[] bytes=new byte[565];int count=0,n;while(count<bytes.length&&(n=in.read(bytes,count,bytes.length-count))>0)count+=n;if(count<12)return false;if("ts".equals(ext))return count>=377&&(bytes[0]&255)==0x47&&(bytes[188]&255)==0x47&&(bytes[376]&255)==0x47;if("webm".equals(ext)||"mkv".equals(ext))return (bytes[0]&255)==0x1a&&(bytes[1]&255)==0x45&&(bytes[2]&255)==0xdf&&(bytes[3]&255)==0xa3;return bytes[4]=='f'&&bytes[5]=='t'&&bytes[6]=='y'&&bytes[7]=='p';}}
  boolean action(String token,String action) throws Exception {synchronized(LOCK){JSONObject data=read();JSONObject row=data.optJSONObject(token);if(row==null)return false;
   if(!Arrays.asList("delete","cancel","retry").contains(action))throw new IllegalArgumentException();
-  if("retry".equals(action)){refresh(row);if(Arrays.asList("ready","downloading","queued","waiting").contains(row.optString("state")))return false;}
+  if("retry".equals(action)){if(!row.has("download")&&"queued".equals(row.optString("state")))return false;refresh(row,new OfflineBudget(manager,data));if(Arrays.asList("ready","downloading","queued","waiting").contains(row.optString("state")))return false;}
   OfflineHls.remove(manager,directory(),row);row.remove("reason");manager.remove(row.optLong("download",-1));File f=file(row);if(f.exists()&&!f.delete())throw new IOException();
   if("delete".equals(action))data.remove(token);
-  else {row.put("state","cancelled").remove("download");row.put("bytes",0);save(data);if("retry".equals(action)){row.put("download",start(row)).put("state","queued");}}
-  save(data);return true;
+  else {row.put("state","cancelled").remove("download");row.put("bytes",0);save(data);if("retry".equals(action)){row.put("state","queued");if(new OfflineBudget(manager,data).take())row.put("download",start(row));}}
+  save(data);OfflineRefresh.request(context,()->{});return true;
  }}
- String play(String token) throws Exception {synchronized(LOCK){JSONObject data=read(),row=data.getJSONObject(token);refresh(row);save(data);if(!"ready".equals(row.optString("state")))throw new IOException();return StreamProxy.ORIGIN+"/offline/"+token;}}
+ String play(String token) throws Exception {
+  // Read an immutable committed snapshot, without waiting behind catalogue reconciliation.
+  JSONObject row=read().getJSONObject(token);
+  if(!"ready".equals(row.optString("state")))throw new IOException();
+  File f=file(row);long bytes=row.has("segments")?row.optLong("playlistBytes"):row.optLong("bytes");
+  if(!f.isFile()||f.length()==0||f.length()!=bytes)throw new IOException();
+  return StreamProxy.ORIGIN+"/offline/"+token;
+ }
  WebResourceResponse open(String token,Map<String,String> headers){try{
-  File f;String ext;synchronized(LOCK){String[] path=token.split("/",-1);JSONObject row=read().getJSONObject(path[0]);if(!"ready".equals(row.optString("state")))return StreamProxy.reply(404,"text/plain","Not available");f=file(row);ext=row.getString("ext");if(row.has("segments")){if(path.length==2){int index=Integer.parseInt(path[1]);JSONObject segment=row.getJSONArray("segments").getJSONObject(index);f=OfflineHls.part(directory(),path[0],index);ext="ts";if(!segment.optBoolean("ready")||f.length()!=segment.optLong("bytes"))throw new IOException();}else if(path.length!=1||f.length()!=row.optLong("playlistBytes"))throw new IOException();}else if(path.length!=1||f.length()!=row.optLong("bytes"))throw new IOException();}
+  File f;String ext;{String[] path=token.split("/",-1);JSONObject row=read().getJSONObject(path[0]);if(!"ready".equals(row.optString("state")))return StreamProxy.reply(404,"text/plain","Not available");f=file(row);ext=row.getString("ext");if(row.has("segments")){if(path.length==2){int index=Integer.parseInt(path[1]);JSONObject segment=row.getJSONArray("segments").getJSONObject(index);f=OfflineHls.part(directory(),path[0],index);ext="ts";if(!segment.optBoolean("ready")||f.length()!=segment.optLong("bytes"))throw new IOException();}else if(path.length!=1||f.length()!=row.optLong("playlistBytes"))throw new IOException();}else if(path.length!=1||f.length()!=row.optLong("bytes"))throw new IOException();}
   long length=f.length();String requested=null;for(Map.Entry<String,String> h:headers.entrySet())if("Range".equalsIgnoreCase(h.getKey()))requested=h.getValue();
   long[] range=range(requested,length);if(range==null)return new WebResourceResponse("text/plain",null,416,"Range Not Satisfiable",Collections.singletonMap("Content-Range","bytes */"+length),new ByteArrayInputStream(new byte[0]));
   long start=range[0],end=range[1];RandomAccessFile input=new RandomAccessFile(f,"r");input.seek(start);

@@ -29,7 +29,7 @@ final class OfflineHls {
   return new JSONObject().put("segments",parts).put("playlist",local.toString());
  }
  static File part(File dir,String token,int index){return new File(dir,token+"-"+index+".ts");}
- static void refresh(Context context,DownloadManager manager,File dir,JSONObject row)throws Exception {
+ static void refresh(Context context,DownloadManager manager,File dir,JSONObject row,OfflineBudget budget)throws Exception {
   JSONArray parts=row.getJSONArray("segments");String token=row.getString("token");long bytes=0;int running=0,done=0;boolean failed=false;
   for(int n=0;n<parts.length();n++){JSONObject p=parts.getJSONObject(n);File f=part(dir,token,n);
    if(p.optBoolean("ready")){if(!f.isFile()||f.length()!=p.optLong("bytes")){row.put("state","missing");return;}done++;bytes+=f.length();continue;}
@@ -42,14 +42,14 @@ final class OfflineHls {
   }
   row.put("bytes",bytes).put("total",-1).put("segmentsDone",done).put("segmentsTotal",parts.length());
   if(failed){row.put("state","failed");return;}
-  if(done==parts.length()){File output=new File(dir,token+".m3u8");Files.write(output.toPath(),row.getString("playlist").getBytes(StandardCharsets.UTF_8));row.put("state","ready").put("playlistBytes",output.length()).put("total",bytes);return;}
-  for(int n=0;n<parts.length()&&running<4;n++){JSONObject p=parts.getJSONObject(n);if(p.has("download"))continue;
+  if(done==parts.length()){File output=new File(dir,token+".m3u8");if(!output.isFile()||!row.has("playlistBytes")||output.length()!=row.optLong("playlistBytes"))Files.write(output.toPath(),row.getString("playlist").getBytes(StandardCharsets.UTF_8));row.put("state","ready").put("playlistBytes",output.length()).put("total",bytes);return;}
+  for(int n=0;n<parts.length()&&running<4;n++){JSONObject p=parts.getJSONObject(n);if(p.has("download"))continue;if(!budget.take())break;
    DownloadManager.Request request=new DownloadManager.Request(Uri.parse(p.getString("url"))).setTitle("MM IPTV · "+row.getString("name"))
     .setDestinationUri(Uri.fromFile(part(dir,token,n))).setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
     .setAllowedOverMetered(row.optBoolean("metered")).setAllowedOverRoaming(false).addRequestHeader("User-Agent","VLC/3.0.18 LibVLC/3.0.18");
    p.put("download",manager.enqueue(request));running++;
   }
-  row.put("state","downloading");
+  row.put("state",running>0?"downloading":"queued");
  }
  static void remove(DownloadManager manager,File dir,JSONObject row){JSONArray parts=row.optJSONArray("segments");if(parts==null)return;for(int i=0;i<parts.length();i++){JSONObject p=parts.optJSONObject(i);if(p.has("download"))manager.remove(p.optLong("download"));part(dir,row.optString("token"),i).delete();}row.remove("segments");row.remove("playlist");row.remove("playlistBytes");row.remove("segmentsDone");row.remove("segmentsTotal");}
 }

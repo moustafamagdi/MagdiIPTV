@@ -22,6 +22,7 @@ public final class PlayerView extends FrameLayout {
  private final android.os.Handler timer=new android.os.Handler(android.os.Looper.getMainLooper());
  private final java.util.concurrent.ExecutorService requests=java.util.concurrent.Executors.newFixedThreadPool(3);
  private final java.util.concurrent.ExecutorService controls=java.util.concurrent.Executors.newSingleThreadExecutor();
+ private final java.util.concurrent.ExecutorService offlinePlayback=java.util.concurrent.Executors.newSingleThreadExecutor();
  private final StreamProxy proxy=new StreamProxy();
  private final ArtworkProxy artwork=new ArtworkProxy();
  private final Portal portal;
@@ -105,6 +106,19 @@ public final class PlayerView extends FrameLayout {
        }}
       else {
        if(phone||!CarController.accepts(PlayerView.this,args.optLong("epoch",-1),args.optLong("request",-1)))throw new IllegalStateException("Car player unavailable");
+       if("offlineplay".equals(method)){
+        final long epoch=args.getLong("epoch"),request=args.getLong("request");
+        offlinePlayback.execute(()->{
+         Object resolved=null;try{resolved=new OfflineLibrary(getContext()).play(args.getString("id"));}catch(Exception ignored){}
+         final Object result=resolved;
+         timer.post(()->{
+          if(closed)return;
+          try{if(result==null||!CarController.accepts(PlayerView.this,epoch,request)){reply(id,new JSONObject().put("ok",false).put("error","Car player unavailable"));return;}
+           MediaCardService.select(PlayerView.this);reply(id,new JSONObject().put("ok",true).put("value",result));
+          }catch(JSONException ignored){}
+         });
+        });return;
+       }
        value=portal.call(method,args);MediaCardService.select(PlayerView.this);
       }
       reply(id,new JSONObject().put("ok",true).put("value",value));
@@ -201,5 +215,5 @@ public final class PlayerView extends FrameLayout {
  private void hideFullscreen(){if(fullscreen==null)return;FrameLayout old=fullscreen;fullscreen=null;removeView(old);old.removeAllViews();web.setVisibility(VISIBLE);WebChromeClient.CustomViewCallback cb=fullscreenCallback;fullscreenCallback=null;if(cb!=null)cb.onCustomViewHidden();schedulePicture();}
  boolean handleBack(){if(fullscreen!=null){hideFullscreen();return true;}long now=android.os.SystemClock.elapsedRealtime();if(now-lastBack<1500)return false;lastBack=now;web.evaluateJavascript("window.app&&window.app.back()",null);return true;}
  void prepareDetach(){pause();hideFullscreen();}
- void close(){if(closed)return;if(phone)carLaunch.cancel();if(!phone)CarController.detach(this);closed=true;active=false;timer.removeCallbacksAndMessages(null);requests.shutdownNow();controls.shutdownNow();views.remove(this);MediaCardService.forget(this);PlaybackService.release(this);hideFullscreen();proxy.clear();artwork.clear();removeView(web);web.removeJavascriptInterface("Android");web.destroy();Diagnostics.event(surface+" destroyed");}
+ void close(){if(closed)return;if(phone)carLaunch.cancel();if(!phone)CarController.detach(this);closed=true;active=false;timer.removeCallbacksAndMessages(null);requests.shutdownNow();controls.shutdownNow();offlinePlayback.shutdownNow();views.remove(this);MediaCardService.forget(this);PlaybackService.release(this);hideFullscreen();proxy.clear();artwork.clear();removeView(web);web.removeJavascriptInterface("Android");web.destroy();Diagnostics.event(surface+" destroyed");}
 }
