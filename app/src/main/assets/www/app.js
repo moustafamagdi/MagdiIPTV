@@ -104,7 +104,7 @@ async function connectPublic(){$('tabs').hidden=false;const preset=$('public-pre
  finally{if(connection===connectionGeneration)connectionBusy(false);}
 }
 function hash(s){let h=0;for(let i=0;i<s.length;i++)h=((h<<5)-h+s.charCodeAt(i))|0;return (h>>>0).toString(16);}
-function normalize(c,type){return {id:String(c.stream_id??c.series_id??c.id),type,name:String(c.name||c.title||'Untitled'),category:String(c.category_id||''),ext:c.container_extension||'mp4',added:CatalogOrder.added(c),...Metadata.fields(c)};}
+function normalize(c,type){return {id:String(c.stream_id??c.series_id??c.id),type,name:String(c.name||c.title||'Untitled'),category:String(c.category_id||''),ext:c.container_extension||'mp4',added:CatalogOrder.added(c),updated:CatalogOrder.updated(c),...Metadata.fields(c)};}
 async function changeTab(next){tab=next;const generation=++loadGeneration;LibraryRefresh.status();$('section-title').textContent=t(tab);$('search').value='';document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('selected',b.dataset.tab===tab));$('category').replaceChildren();$('list').replaceChildren();empty(t('loading'));notice('');try{
  if(next==='favorites'||next==='recent'){categories=[];renderCategories();items=next==='favorites'?favorites:recent;filter();LibraryRefresh.status();return;}
  if(mode==='m3u'){categories=[...new Set(playlistItems.map(i=>String(i.group)))].filter(Boolean).map(x=>({category_id:x,category_name:x}));renderCategories();items=playlistItems;filter();LibraryRefresh.entered();return;}
