@@ -143,7 +143,10 @@ function attach(url,ext,live,generation,resumeAt=null){if(Controller.isPhone())r
  if(ext==='m3u8'&&window.Hls?.isSupported()){
   engineName='hls';const hls=new Hls({enableWorker:false,maxBufferLength:25,backBufferLength:15,manifestLoadingMaxRetry:2,levelLoadingMaxRetry:2,fragLoadingMaxRetry:2});engine=hls;hls.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal)onFailure();});hls.on(Hls.Events.MANIFEST_PARSED,()=>{if(generation===playGeneration&&playIntent)v.play().catch(onPlayRejected);});hls.attachMedia(v);hls.loadSource(url);
  }else if(ext==='ts'&&window.mpegts?.isSupported()){
-  engineName='ts';const ts=mpegts.createPlayer({type:'mpegts',isLive:live,url},{enableWorker:false,enableStashBuffer:false,liveBufferLatencyChasing:live,autoCleanupSourceBuffer:true});engine=ts;ts.on(mpegts.Events.ERROR,onFailure);ts.attachMediaElement(v);ts.load();if(playIntent)ts.play().catch(onPlayRejected);
+  // Prefer continuity over minimum live latency: retain the adaptive IO buffer
+  // and do not repeatedly seek to within 0.5 seconds of the live edge.
+  // Keep the same policy for direct/offline TS without changing pause or seek intent.
+  engineName='ts';const ts=mpegts.createPlayer({type:'mpegts',isLive:live,url},{enableWorker:false,enableStashBuffer:true,liveBufferLatencyChasing:false,autoCleanupSourceBuffer:true});engine=ts;ts.on(mpegts.Events.ERROR,onFailure);ts.attachMediaElement(v);ts.load();if(playIntent)ts.play().catch(onPlayRejected);
  }else {engineName='native';v.src=url;if(playIntent)v.play().catch(onPlayRejected);else v.load();}
  v.onerror=()=>{if(v.error)onFailure();};
 }
