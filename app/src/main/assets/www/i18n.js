@@ -16,3 +16,6 @@ strings.ar.librarySchedule='يتحدّث القسم تلقائيًا كل ٦ س�
 
 Object.assign(strings.en,{moreControls:'More controls',seekOnCar:'Seek on car',previous:'Previous',next:'Next',librarySources:'Library sources',libraryFreshness:'Library refresh status',controllerHint:'Choose a title below to play on the car.'});
 Object.assign(strings.ar,{moreControls:'المزيد من التحكم',seekOnCar:'تقديم الفيديو على العربية',previous:'السابق',next:'التالي',librarySources:'مصادر المكتبة',libraryFreshness:'حالة تحديث المكتبة',controllerHint:'اختار محتوى من المكتبة للتشغيل على العربية.'});
+
+Object.assign(strings.ar,{goLive:'العودة للمباشر',atLive:'● مباشر'});
+Object.assign(strings.en,{goLive:'Go Live',atLive:'● LIVE'});

@@ -25,6 +25,13 @@ public class CarControllerTest {
   JSONObject restart=action("restart");long before=CarController.request();assertTrue(CarController.command(restart));assertTrue(CarController.request()>before);
   assertFalse(CarController.command(new JSONObject(restart.toString()).put("request",before)));CarController.detach(car);assertFalse(CarController.command(action("restart")));
  }
+ @Test public void goLiveRequiresFreshLiveSelectionAndCurrentLease()throws Exception{
+  selected();assertFalse(CarController.command(action("goLive")));
+  CarController.report(car,report().put("goLive",true));JSONObject old=action("goLive");assertTrue(CarController.command(old));
+  JSONObject movie=command();movie.getJSONObject("item").put("type","vod");CarController.command(movie);
+  assertFalse(CarController.command(old));CarController.report(car,report().put("item",movie.getJSONObject("item")).put("goLive",true));assertFalse(CarController.command(action("goLive")));
+  CarController.detach(car);assertFalse(CarController.command(action("goLive")));
+ }
  @Test public void missingCarRejectsCommandWithoutQueue()throws Exception{assertFalse(CarController.command(command()));CarController.attach(car);CarController.pageReady(car);assertFalse(shadowOf(web(car)).getLastEvaluatedJavascript().contains("Controller.receive"));}
  @Test public void connectedHostMustFinishInitializingBeforeCommands()throws Exception{CarController.attach(car);assertFalse(CarController.status().getBoolean("connected"));assertFalse(CarController.command(command()));CarController.pageReady(car);assertTrue(CarController.status().getBoolean("connected"));assertTrue(CarController.command(command()));assertTrue(shadowOf(web(car)).getLastEvaluatedJavascript().contains("Controller.receive"));}
  @Test public void disconnectedCommandsNeverReplayAfterReconnect()throws Exception{CarController.attach(car);CarController.pageReady(car);JSONObject old=command();CarController.detach(car);assertFalse(CarController.command(old));CarController.attach(car);CarController.pageReady(car);assertFalse(CarController.command(old));assertTrue(CarController.command(command()));}
