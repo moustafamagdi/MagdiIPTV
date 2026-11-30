@@ -152,9 +152,21 @@ function attach(url,ext,live,generation,resumeAt=null){if(Controller.isPhone())r
 }
 
 
+function liveStatus(){return LiveEdge.status(v,current,activeMedia,engineName,engine,playbackFault);}
+function updateLiveControl(){const s=liveStatus(),button=$('go-live');$('time').hidden=s.live;button.hidden=Controller.isPhone()||!s.live;button.disabled=!s.enabled||s.atLive;button.textContent=t(s.atLive?'atLive':'goLive');}
+function goLive(){
+ if(Controller.isPhone())return Controller.command('goLive');
+ const s=liveStatus(),media=activeMedia;
+ if(!s.enabled||!media||media.generation!==playGeneration||!Controller.matches(media.epoch,media.request))return;
+ cancelVideoRecovery();cancelSeek();
+ // TS fetches may have stopped while paused; reconnect rather than seek into stale data.
+ // A fresh playback lease cancels any obsolete channel/connection work.
+ if(s.target===null){play(current,media.ext);return;}
+ try{v.currentTime=s.target;resume();}catch{play(current,media.ext);}
+}
 function cancelSeek(){clearTimeout(seekTimer);pendingSeek=null;}
 function canSeek(){return !Controller.isPhone()&&!!current&&current.type!=='live'&&!!activeMedia&&!playbackFault&&v.readyState>0&&Number.isFinite(v.duration)&&v.duration>0&&v.seekable.length>0;}
-function updateSeekControls(){const enabled=canSeek();for(const id of ['seek','seek-back','seek-forward']){$(id).disabled=!enabled;$(id).hidden=!current||current.type==='live'||Controller.isPhone();}}
+function updateSeekControls(){updateLiveControl();const enabled=canSeek();for(const id of ['seek','seek-back','seek-forward']){$(id).disabled=!enabled;$(id).hidden=!current||current.type==='live'||Controller.isPhone();}}
 function seekValid(op){return pendingSeek===op&&activeMedia&&op.generation===playGeneration&&Controller.matches(op.epoch,op.request);}
 function failSeek(){if(!pendingSeek)return;const origin=pendingSeek.origin;++playGeneration;destroyEngine();seekIssue=origin==='saved'?'resumeError':'seekError';setPlaybackPhase('error');message(t(seekIssue));emit('seek-failed',origin==='saved'?1:0);}
 function armSeek(op){clearTimeout(seekTimer);seekTimer=setTimeout(()=>{
@@ -224,10 +236,10 @@ v.addEventListener('pause',()=>{if(current&&v.paused&&!v.ended&&!v.error&&['play
 v.addEventListener('waiting',()=>{if(current&&playbackPhase!=='error'){setPlaybackPhase(pendingSeek?'seeking':recoveryPending?'recovering':'loading');message(t(pendingSeek?'seekingVideo':recoveryPending?'recoveringVideo':'buffering'));}emit('waiting');});v.addEventListener('ended',()=>{if(current)setPlaybackPhase('ended');savePosition();emit('ended');});
 v.addEventListener('loadedmetadata',()=>{if(current&&current.type!=='live'){const override=activeMedia?.resumeAt,position=override??positions[key(current)];if(pendingSeek){pendingResume=null;try{v.currentTime=pendingSeek.target;}catch{failSeek();}return;}if(Number.isFinite(position)&&Number.isFinite(v.duration)&&(override!==null&&override!==undefined?position>=0&&position<v.duration:position>5&&position<v.duration-15))pendingResume=position;}});
 function clock(s){if(!Number.isFinite(s))return '--:--';return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');}
-v.addEventListener('timeupdate',()=>{if(!current)return;if(pendingResume!==null&&v.currentTime>.5&&v.readyState>=2&&!v.paused){const position=pendingResume;pendingResume=null;if(!recoveryPending)trackSeek(position,true,'saved');v.currentTime=position;}$('time').textContent=current.type==='live'?'● LIVE':clock(v.currentTime)+' / '+clock(v.duration);if(Number.isFinite(v.duration))if(!seekDragging)$('seek').value=String(v.currentTime/v.duration*100);});
+v.addEventListener('timeupdate',()=>{if(!current)return;if(pendingResume!==null&&v.currentTime>.5&&v.readyState>=2&&!v.paused){const position=pendingResume;pendingResume=null;if(!recoveryPending)trackSeek(position,true,'saved');v.currentTime=position;}$('time').textContent=current.type==='live'?'':clock(v.currentTime)+' / '+clock(v.duration);if(Number.isFinite(v.duration))if(!seekDragging)$('seek').value=String(v.currentTime/v.duration*100);});
 setInterval(()=>{if(current){emit('telemetry');savePosition();}},10000);
 setInterval(updateSeekControls,500);
-$('restart-start').onclick=restartFromBeginning;$('play-pause').onclick=()=>v.paused?resume():pause();$('stop').onclick=()=>Controller.stopLocal();$('retry').onclick=()=>{if(current)play(current);};$('previous').onclick=()=>skip(-1);$('next').onclick=()=>skip(1);$('mute').onclick=()=>{v.muted=!v.muted;$('mute').textContent=v.muted?'×♪':'♪';};$('full').onclick=toggleFullscreen;$('exit-full').onclick=()=>full(false);$('seek').onpointerdown=()=>seekDragging=true;$('seek').onpointercancel=$('seek').onpointerup=()=>seekDragging=false;$('seek').onchange=()=>{seekDragging=false;seekTo(Number($('seek').value)/100*v.duration);};$('seek-back').onclick=()=>seekBy(-10);$('seek-forward').onclick=()=>seekBy(10);$('format').onchange=()=>{if(current)play(current);};$('favorite-current').onclick=()=>{if(current)toggleFavorite(current);};
+$('restart-start').onclick=restartFromBeginning;$('play-pause').onclick=()=>v.paused?resume():pause();$('stop').onclick=()=>Controller.stopLocal();$('retry').onclick=()=>{if(current)play(current);};$('previous').onclick=()=>skip(-1);$('next').onclick=()=>skip(1);$('mute').onclick=()=>{v.muted=!v.muted;$('mute').textContent=v.muted?'×♪':'♪';};$('full').onclick=toggleFullscreen;$('exit-full').onclick=()=>full(false);$('seek').onpointerdown=()=>seekDragging=true;$('seek').onpointercancel=$('seek').onpointerup=()=>seekDragging=false;$('seek').onchange=()=>{seekDragging=false;seekTo(Number($('seek').value)/100*v.duration);};$('seek-back').onclick=()=>seekBy(-10);$('seek-forward').onclick=()=>seekBy(10);$('go-live').onclick=goLive;$('format').onchange=()=>{if(current)play(current);};$('favorite-current').onclick=()=>{if(current)toggleFavorite(current);};
 $('public-open').onclick=openPublic;$('public-switch').onclick=openPublic;$('public-close').onclick=cancelPublic;$('public-load').onclick=connectPublic;$('subscription-switch').onclick=connectAccount;
 $('settings').onclick=()=>openSettings().catch(e=>notice(errorText(e)));$('configure').onclick=$('settings').onclick;$('connect').onclick=()=>connectAccount(true);$('change-subscription').onclick=$('settings').onclick;$('close-settings').onclick=()=>$('settings-dialog').close();$('account-form').onsubmit=e=>{e.preventDefault();save(true);};$('save-only').onclick=()=>save(false);$('source-mode').onchange=sourceMode;
 $('background').onchange=()=>api('background',{enabled:$('background').checked}).catch(e=>notice(errorText(e)));$('setup-auto').onclick=()=>api('setup',{language});$('log-sessions').onclick=()=>api('logSessions',{language});

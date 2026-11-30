@@ -20,7 +20,8 @@ window.Controller=(()=>{
   const seekable=!!(usable&&p.seekable);$('controller-seek').hidden=!seekable;$('controller-seek').disabled=!seekable;for(const id of ['controller-back','controller-forward']){$(id).disabled=!seekable;$(id).hidden=p.item?.type==='live';}
   if(seekable&&!seekDragging)$('controller-seek').value=String((p.time||0)/p.duration*100);
   $('controller-restart').hidden=!(p.item&&p.item.type!=='live'&&p.phase==='error');$('controller-restart').disabled=!last.connected;
-  $('controller-time').textContent=!p.item?'':p.item.type==='live'?'● LIVE':clock(p.time||0)+' / '+clock(p.duration);
+  const liveButton=$('controller-go-live');liveButton.hidden=p.item?.type!=='live';liveButton.disabled=!usable||!p.goLive||!!p.atLive;liveButton.textContent=t(p.atLive?'atLive':'goLive');
+  $('controller-time').textContent=!p.item?'':p.item.type==='live'?'':clock(p.time||0)+' / '+clock(p.duration);
   current=last.connected&&p.source===source?p.item||null:null;if(current){$('selection-title').textContent=current.name;if(playbackPhase!==(p.phase||'idle'))setPlaybackPhase(p.phase||'idle');else updateCards();}else {$('selection-feedback').hidden=true;setPlaybackPhase('idle');}
  }
  async function poll(){
@@ -54,7 +55,7 @@ window.Controller=(()=>{
   const item=pendingItem||current,hasMedia=!!current&&!pendingItem&&!!v.getAttribute('src'),ready=hasMedia?v.readyState:0,error=!!current&&(playbackFault||hasMedia&&!!v.error),ended=hasMedia&&v.ended;
   const phase=pendingItem?'loading':!item?'idle':error?'error':pendingSeek?'seeking':recoveryPending?'recovering':!ready?'loading':ended?'ended':v.paused?'paused':ready<3?'buffering':'playing';
   const usable=hasMedia&&ready>0&&!error,queue=filtered.filter(i=>i.type!=='series'),inQueue=!!item&&queue.some(i=>key(i)===key(item)),skip=usable&&inQueue&&queue.length>1;
-  return {epoch,request,sequence:++sequence,source,phase,item:item?{id:String(item.id),name:String(item.name).slice(0,500),type:item.type}:null,ready,playing:usable&&!v.paused&&!ended,paused:v.paused,ended,error,canPlay:usable&&(v.paused||ended),canPause:usable&&!v.paused&&!ended,seekIssue:seekIssue||'',seekable:usable&&canSeek(),next:skip,previous:skip,canFullscreen:usable,canFill:usable&&MMVideoFit.state().fullscreen,fill:MMVideoFit.state().fill,mute:usable,time:hasMedia?Math.max(0,v.currentTime||0):0,duration:hasMedia&&Number.isFinite(v.duration)?v.duration:0,muted:v.muted,wanted:window.__magdiPlayback?.state().wanted||false};
+  return {epoch,request,sequence:++sequence,source,phase,item:item?{id:String(item.id),name:String(item.name).slice(0,500),type:item.type}:null,ready,playing:usable&&!v.paused&&!ended,paused:v.paused,ended,error,canPlay:usable&&(v.paused||ended),canPause:usable&&!v.paused&&!ended,seekIssue:seekIssue||'',seekable:usable&&canSeek(),goLive:liveStatus().enabled,atLive:liveStatus().atLive,next:skip,previous:skip,canFullscreen:usable,canFill:usable&&MMVideoFit.state().fullscreen,fill:MMVideoFit.state().fill,mute:usable,time:hasMedia?Math.max(0,v.currentTime||0):0,duration:hasMedia&&Number.isFinite(v.duration)?v.duration:0,muted:v.muted,wanted:window.__magdiPlayback?.state().wanted||false};
  }
  function publish(){const state=snapshot();if(state)try{Android.carState(JSON.stringify(state));}catch{}}
  async function receive(packet){
@@ -66,7 +67,7 @@ window.Controller=(()=>{
     case 'pause':pause();break;case 'resume':resume();break;case 'stop':stop();break;
     case 'next':skip(1);break;case 'previous':skip(-1);break;case 'retry':if(current)play(current);break;
     case 'restart':restartFromBeginning();break;case 'mute':v.muted=!v.muted;break;case 'fullscreen':toggleFullscreen();break;case 'fill':setVideoFill(packet.fill);break;
-    case 'seek':seekTo(Number(packet.percent)/100*v.duration);break;case 'seekBy':seekBy(Number(packet.seconds));break;
+    case 'goLive':goLive();break;case 'seek':seekTo(Number(packet.percent)/100*v.duration);break;case 'seekBy':seekBy(Number(packet.seconds));break;
    }publish();return;
   }
   cancelPending();const generation=version,session=epoch,ctx=packet.context||{},item=packet.item;
@@ -88,7 +89,7 @@ window.Controller=(()=>{
  function accountChanged(nextRequest){if(!phone&&!publicSource){request=nextRequest;bound=true;cancelPending();clearSubscriptionView();api('config').then(next=>{account=next;if(!source)$('welcome-state').textContent=t(next.configured?'ready':'noAccount');}).catch(()=>{});}}
  function localSelection(){if(!phone)cancelPending();}
  function init(){
-  $('controller-open').onclick=openCar;$('controller-alert-open').onclick=openCar;
+  $('controller-go-live').onclick=()=>command('goLive');$('controller-open').onclick=openCar;$('controller-alert-open').onclick=openCar;
   $('controller-close-alert').onclick=()=>$('controller-alert').close();$('controller-play').onclick=()=>command('resume');$('controller-pause').onclick=()=>command('pause');
   for(const action of ['stop','next','previous','retry','restart'])$('controller-'+action).onclick=()=>command(action);
   $('controller-fit').onclick=()=>command('fill',{fill:!last.playback?.fill});$('controller-full').onclick=()=>command('fullscreen');$('controller-seek').onpointerdown=()=>seekDragging=true;$('controller-seek').onpointercancel=$('controller-seek').onpointerup=()=>seekDragging=false;$('controller-seek').onchange=()=>{seekDragging=false;command('seek',{percent:Number($('controller-seek').value)});};$('controller-back').onclick=()=>command('seekBy',{seconds:-10});$('controller-forward').onclick=()=>command('seekBy',{seconds:10});
