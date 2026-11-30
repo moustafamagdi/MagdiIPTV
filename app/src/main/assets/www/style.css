@@ -146,3 +146,15 @@ body:not(.controller) .top-actions .library-downloads{float:none;margin:0;min-he
 .card-copy>strong[dir=auto],.offline-copy>strong[dir=auto],.offline-pick>strong[dir=auto]{display:block;text-align:start;unicode-bidi:isolate}h2[dir=auto],#selection-title[dir=auto]{text-align:start;unicode-bidi:isolate}
 
 .go-live{min-height:44px;padding:8px 12px;white-space:nowrap;font-size:14px;border-color:#62d5b5;color:#c4ffef;background:#123e38cc}.go-live:disabled{opacity:.8}#controller-go-live{margin-inline-start:10px}#go-live{flex-shrink:0}
+
+/* Keep live state with the title; reserve transport space for playback actions. */
+.controller-now{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px;flex-wrap:wrap}
+.controller-now #controller-title{flex:1 1 130px;min-width:0;margin:0;font-size:18px;line-height:1.4}
+.controller-live-slot{flex:0 0 auto;display:flex;align-items:center;min-height:44px}
+.live-badge{color:var(--accent);font-size:12px;font-weight:700;white-space:nowrap;padding:6px 0}
+#controller-go-live{margin:0;min-height:44px;font-size:12px;padding:8px 10px}
+.controller-panel.has-item #controller-phase{margin:0 0 4px}
+.controller-primary{margin-top:6px}
+#controller-more{margin-top:4px}
+#controller-more summary{padding:10px 8px}
+#controller-more[open]{background:rgba(128,160,175,.06);border-radius:12px;padding:0 8px 8px}

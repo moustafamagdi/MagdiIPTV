@@ -12,7 +12,7 @@ window.Controller=(()=>{
   const launch=last.launch||'idle',message=t(({opening:'carOpening',opened:'carOpened',denied:'carOpenDenied',timeout:'carOpenUnavailable',unavailable:'carOpenUnavailable'})[launch]||'carOpenHint');$('controller-open').disabled=launch==='opening';$('controller-open-status').hidden=!['opening','denied','timeout','unavailable'].includes(launch);$('controller-open-status').textContent=message;$('controller-alert-launch').textContent=message;
   $('controller-connection').textContent=t(last.connected?'carConnected':'carDisconnected');$('controller-panel').classList.toggle('connected',!!last.connected);
   $('controller-title').textContent=p.item?.name||t('carNothing');$('controller-phase').textContent=p.item?(last.fresh===false&&!['loading','idle'].includes(p.phase)?t('statusRecovering'):p.seekIssue?t(p.seekIssue):phaseLabel(p.phase)):t('controllerHint');
-  const hasItem=!!p.item;$('controller-transport').hidden=!hasItem;$('controller-title').hidden=!hasItem;$('controller-panel').classList.toggle('has-item',hasItem);if(!hasItem)$('controller-more').open=false;
+  const hasItem=!!p.item;$('controller-transport').hidden=!hasItem;$('controller-title').hidden=!hasItem;$('controller-now').hidden=!hasItem;$('controller-panel').classList.toggle('has-item',hasItem);if(!hasItem)$('controller-more').open=false;
   const controls={play:usable&&p.canPlay,pause:usable&&p.canPause,stop:last.connected&&!!p.item,next:usable&&p.next,previous:usable&&p.previous,retry:last.connected&&!!p.item,full:usable&&p.canFullscreen,fit:usable&&p.canFill};
   for(const [id,enabled] of Object.entries(controls))$('controller-'+id).disabled=!enabled;
   $('controller-play').hidden=!!p.canPause;$('controller-pause').hidden=!p.canPause;for(const id of ['next','previous'])$('controller-'+id).hidden=!controls[id];$('controller-retry').hidden=p.phase!=='error';
@@ -20,7 +20,7 @@ window.Controller=(()=>{
   const seekable=!!(usable&&p.seekable);$('controller-seek').hidden=!seekable;$('controller-seek').disabled=!seekable;for(const id of ['controller-back','controller-forward']){$(id).disabled=!seekable;$(id).hidden=p.item?.type==='live';}
   if(seekable&&!seekDragging)$('controller-seek').value=String((p.time||0)/p.duration*100);
   $('controller-restart').hidden=!(p.item&&p.item.type!=='live'&&p.phase==='error');$('controller-restart').disabled=!last.connected;
-  const liveButton=$('controller-go-live');liveButton.hidden=p.item?.type!=='live';liveButton.disabled=!usable||!p.goLive||!!p.atLive;liveButton.textContent=t(p.atLive?'atLive':'goLive');
+  const isLive=p.item?.type==='live',atLive=isLive&&usable&&!!p.atLive;const liveButton=$('controller-go-live'),badge=$('controller-live-badge');liveButton.hidden=!isLive||atLive;liveButton.disabled=!usable||!p.goLive;liveButton.textContent=t('goLive');badge.parentElement.hidden=!isLive;badge.hidden=!atLive;badge.textContent=t('atLive');$('controller-time').hidden=!hasItem||isLive;
   $('controller-time').textContent=!p.item?'':p.item.type==='live'?'':clock(p.time||0)+' / '+clock(p.duration);
   current=last.connected&&p.source===source?p.item||null:null;if(current){$('selection-title').textContent=current.name;if(playbackPhase!==(p.phase||'idle'))setPlaybackPhase(p.phase||'idle');else updateCards();}else {$('selection-feedback').hidden=true;setPlaybackPhase('idle');}
  }
