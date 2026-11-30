@@ -48,3 +48,8 @@ resume. 183 Android/backend tests and 35 JavaScript checks passed; release lint
 and signed APK build passed. APK has no test account provisioning or known private
 provider values. Package and signing certificate are unchanged; code 59,
 version 0.1.55-preview. No stable release was published by this investigation.
+
+The owner subsequently requested stable publication: 0.1.55 uses versionCode 60
+so devices with preview code 59 can upgrade. Playback code is unchanged from the
+tested preview; the final APK is rebuilt, signature/package checked and scanned
+for test account provisioning and known private provider values.
