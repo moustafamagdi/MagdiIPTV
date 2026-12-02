@@ -21,7 +21,7 @@ public final class Diagnostics extends Application {
  public void onCreate(){super.onCreate();app=this;SupportReporter.init(this);io.execute(()->{
   try{store=new DiagnosticStore(getFilesDir());connections=new DiagnosticConnections();migrate();store.start("App",System.currentTimeMillis());}
   catch(IOException e){android.util.Log.e("MagdiIPTV","Unable to initialize diagnostic sessions");}
- });event("Process started; version="+version(getPackageName()));InstallSetup.observe(this,"process start");}
+ });event("Process started; version="+version(getPackageName()));InstallSetup.observe(this,"process start");PowerDiagnostics.init(this);io.execute(()->PowerDiagnostics.previousExit(this));}
  static void event(String message){final long when=System.currentTimeMillis();SupportReporter.record(message,when);io.execute(()->{
   String safe=DiagnosticPrivacy.clean(message);android.util.Log.i("MagdiIPTV",safe);
   try{if(store!=null)store.append(timestamp.format(new Date(when))+" "+safe+"\n",when);}catch(IOException e){android.util.Log.e("MagdiIPTV","Unable to append diagnostic event");}
