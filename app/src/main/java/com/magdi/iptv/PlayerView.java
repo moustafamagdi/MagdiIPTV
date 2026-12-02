@@ -88,7 +88,7 @@ public final class PlayerView extends FrameLayout {
      try{
       JSONObject args=new JSONObject(payload);Object value;
       if("ready".equals(method)){documentReady=true;if(!phone)CarController.pageReady(PlayerView.this);value=true;}
-      else if("playerbegin".equals(method)){if(phone)throw new IllegalStateException();value=CarController.begin(PlayerView.this,args);}
+      else if("playerbegin".equals(method)){if(phone)throw new IllegalStateException();value=CarController.begin(PlayerView.this,args);if(background)PlaybackService.prepare(PlayerView.this);}
       else if("carstop".equals(method)){if(phone||!CarController.accepts(PlayerView.this))throw new IllegalStateException();value=CarController.command(args.put("action","stop"));}
       else if("controlleropen".equals(method)){if(!phone||!active)throw new IllegalStateException();carLaunch.request();value=carLaunch.status();}
       else if("controllerstate".equals(method))value=CarController.status().put("launch",phone?carLaunch.status():"idle");
@@ -152,7 +152,7 @@ public final class PlayerView extends FrameLayout {
  boolean documentReady(){return documentReady;}
  void carConnection(long epoch,long request){controllerChanged();if(closed)return;pendingResume=false;if(epoch==0){hideFullscreen();web.evaluateJavascript("window.Controller&&Controller.connection(0,"+request+")",null);web.evaluateJavascript("if(window.__magdiPlayback)window.__magdiPlayback.stop();document.querySelectorAll('video,audio').forEach(v=>{v.pause();v.removeAttribute('src');v.load()})",null);proxy.clear();}else web.evaluateJavascript("window.Controller&&Controller.connection("+epoch+","+request+")",null);}
  void accountChanged(long request){controllerChanged();if(!closed)web.evaluateJavascript("window.Controller&&Controller.accountChanged("+request+")",null);}
- void controllerCommand(JSONObject command){if(closed)return;if(fullscreen!=null&&"fullscreen".equals(command.optString("action"))){hideFullscreen();return;}if("stop".equals(command.optString("action")))hideFullscreen();web.evaluateJavascript("window.Controller&&Controller.receive("+command+")",null);}
+ void controllerCommand(JSONObject command){if(closed)return;if(background&&java.util.Arrays.asList("select","resume","retry","restart","next","previous","goLive").contains(command.optString("action")))PlaybackService.prepare(this);if(java.util.Arrays.asList("pause","stop").contains(command.optString("action")))PlaybackService.release(this);if(fullscreen!=null&&"fullscreen".equals(command.optString("action"))){hideFullscreen();return;}if("stop".equals(command.optString("action")))hideFullscreen();web.evaluateJavascript("window.Controller&&Controller.receive("+command+")",null);}
  private static String safeError(Exception e){
   if(e instanceof ProviderConnectionFailure)return e.getMessage();
   if(e instanceof IllegalArgumentException)return "Check the server address and required fields.";
@@ -162,13 +162,20 @@ public final class PlayerView extends FrameLayout {
  }
  void controllerChanged(){sampleGeneration++;sampleInFlight=false;pendingResume=false;}
  private boolean acceptSample(long generation,long epoch,long request){if(closed||generation!=sampleGeneration)return false;sampleInFlight=false;return CarController.accepts(this,epoch,request);}
+ private String lastAudioObservation="";
+ private void observeAudio(boolean playing,boolean muted){try{
+  android.media.AudioManager audio=getContext().getSystemService(android.media.AudioManager.class);
+  String value="Audio observation muted="+muted+" playing="+playing+" foreground="+PlaybackService.active()+" mode="+audio.getMode()+" volume="+audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+  if(!value.equals(lastAudioObservation)){lastAudioObservation=value;Diagnostics.event(value);PowerDiagnostics.snapshot(getContext());}
+ }catch(RuntimeException ignored){/* Diagnostics must not interrupt playback. */}}
  private void observation(String reason){if(reason.equals(observationReason))return;observationReason=reason;Diagnostics.event("Controller observation="+reason);}
  private void observe(JSONObject state){
   String reason=CarController.report(this,state);observation(reason);if(!"accepted".equals(reason))return;
   timer.removeCallbacks(expireMediaCard);timer.postDelayed(expireMediaCard,6500);
   boolean playing=state.optBoolean("playing");if(!state.optBoolean("wanted"))pendingResume=false;
   MediaCardService.observe(this,playing,state.optBoolean("muted"),state.optInt("ready")>0&&!state.optBoolean("error"),state.optLong("time")*1000);
-  if(playing&&background)PlaybackService.keep(this);else if(!pendingResume&&!interrupted)PlaybackService.idle(this);
+  if(playing&&background)PlaybackService.keep(this);else if(background&&(pendingResume||interrupted||java.util.Arrays.asList("loading","buffering","seeking","recovering").contains(state.optString("phase"))))PlaybackService.waiting(this);else PlaybackService.idle(this);
+  observeAudio(playing,state.optBoolean("muted"));
  }
  private final Runnable sample=new Runnable(){public void run(){
   if(closed||phone||!active)return;
@@ -197,10 +204,10 @@ public final class PlayerView extends FrameLayout {
  void resume(){if(closed)return;background=getContext().getSharedPreferences("iptv",0).getBoolean("backgroundAudio",true);active=true;covered=false;controllerChanged();web.onResume();if(!phone){CarController.attach(this);timer.removeCallbacks(sample);timer.post(sample);}schedulePicture();timer.postDelayed(()->tryResume(),500);Diagnostics.event(surface+" resumed");}
  void pause(){if(closed)return;if(phone)carLaunch.cancel();active=false;covered=false;controllerChanged();timer.removeCallbacks(repaint);timer.removeCallbacks(sample);if(!phone){CarController.detach(this);pendingResume=false;}web.onPause();Diagnostics.event(phone?"phone covered; controller=true":"Car player unavailable; playback stopped");}
  private void cover(){if(phone||web==null||closed||!active||!background)return;pendingResume=true;final long e=CarController.epoch(),r=CarController.request(),g=sampleGeneration;web.evaluateJavascript("window.__magdiPlayback?window.__magdiPlayback.cover():false",v->{if(!closed&&active&&g==sampleGeneration&&CarController.accepts(this,e,r))pendingResume="true".equals(v);});}
- private void tryResume(){if(phone||closed||!CarController.accepts(this)||!background||!pendingResume)return;android.media.AudioManager a=(android.media.AudioManager)getContext().getSystemService(Context.AUDIO_SERVICE);if(a.getMode()!=android.media.AudioManager.MODE_NORMAL||a.isMusicActive())return;pendingResume=false;guardedPlayerScript("window.__magdiPlayback&&window.__magdiPlayback.resume()");}
+ private void tryResume(){if(phone||closed||!CarController.accepts(this)||!background||!pendingResume)return;android.media.AudioManager a=(android.media.AudioManager)getContext().getSystemService(Context.AUDIO_SERVICE);if(a.getMode()!=android.media.AudioManager.MODE_NORMAL||a.isMusicActive())return;pendingResume=false;PlaybackService.prepare(this);guardedPlayerScript("window.__magdiPlayback&&window.__magdiPlayback.resume()");}
  private void guardedPlayerScript(String script){web.evaluateJavascript("if(window.Controller&&Controller.matches("+CarController.epoch()+","+CarController.request()+")){"+script+"}",null);}
  void pauseMedia(){if(phone)return;pendingResume=false;guardedPlayerScript("if(window.__magdiPlayback)window.__magdiPlayback.stop();if(window.app)window.app.pause()");MediaCardService.paused(this);PlaybackService.release(this);}
- void playFromMediaCard(){if(phone||closed||!CarController.accepts(this))return;android.media.AudioManager a=(android.media.AudioManager)getContext().getSystemService(Context.AUDIO_SERVICE);if(a.getMode()!=android.media.AudioManager.MODE_NORMAL)return;web.onResume();guardedPlayerScript("window.app&&window.app.resume()");}
+ void playFromMediaCard(){if(phone||closed||!CarController.accepts(this))return;android.media.AudioManager a=(android.media.AudioManager)getContext().getSystemService(Context.AUDIO_SERVICE);if(a.getMode()!=android.media.AudioManager.MODE_NORMAL)return;if(background)PlaybackService.prepare(this);web.onResume();guardedPlayerScript("window.app&&window.app.resume()");}
  boolean isCarView(){return !phone;}
  private void schedulePicture(){if(!active||closed||covered)return;timer.removeCallbacks(repaint);timer.post(repaint);timer.postDelayed(repaint,250);timer.postDelayed(repaint,900);}
  private void refreshPicture(){if(closed||!active||covered||!isAttachedToWindow()||!isShown())return;web.onResume();web.requestLayout();web.postInvalidateOnAnimation();if(fullscreen!=null)fullscreen.postInvalidateOnAnimation();web.evaluateJavascript("window.dispatchEvent(new Event('resize'))",null);web.postVisualStateCallback(android.os.SystemClock.uptimeMillis(),new WebView.VisualStateCallback(){public void onComplete(long id){if(!closed&&active&&!covered)web.postInvalidateOnAnimation();}});}

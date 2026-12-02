@@ -22,4 +22,14 @@ public class SupportPolicyTest {
   assertTrue(e.optBoolean("resumeWanted"));assertFalse(e.optBoolean("visible"));assertEquals(2,e.optInt("loads"));assertFalse(e.toString().contains("secret"));
   e=SupportPolicy.event("car media=playing time=4 ready=4 frames=2 engine=ts code=0",100);assertEquals("car",e.optString("source"));assertEquals("ts",e.optString("engine"));
  }
+ @Test public void powerAndExitDiagnosticsAreStrictlyStructured(){
+  org.json.JSONObject e=SupportPolicy.event("Power state saver=true restricted=false exempt=false battery=15",100);
+  assertTrue(e.optBoolean("powerSave"));assertEquals(15,e.optInt("batteryPercent"));
+  e=SupportPolicy.event("Process exit reason=9 importance=100 at=1796223156203",100);assertEquals(1796223156203L,e.optLong("exitAt"));
+  assertNotNull(SupportPolicy.event("Audio observation muted=false playing=true foreground=false mode=0 volume=7",100));
+  assertNotNull(SupportPolicy.event("Playback service state=foreground",100));
+  assertNull(SupportPolicy.event("Power state saver=true restricted=false exempt=false battery=101",100));
+  assertNull(SupportPolicy.event("Process exit reason=9 importance=100 at=1 description=private",100));
+  assertNull(SupportPolicy.event("Audio observation muted=false playing=true foreground=false mode=0 volume=7 url=secret",100));
+ }
 }
