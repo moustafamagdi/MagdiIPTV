@@ -158,3 +158,6 @@ body:not(.controller) .top-actions .library-downloads{float:none;margin:0;min-he
 #controller-more{margin-top:4px}
 #controller-more summary{padding:10px 8px}
 #controller-more[open]{background:rgba(128,160,175,.06);border-radius:12px;padding:0 8px 8px}
+
+/* Decode the saved-position frame without exposing the initial frame or audio. */
+.player-box video.resume-pending{opacity:0}
