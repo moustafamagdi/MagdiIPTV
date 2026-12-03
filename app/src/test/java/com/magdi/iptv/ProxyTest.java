@@ -22,6 +22,18 @@ public class ProxyTest {
   assertEquals("invalid",StreamProxy.rangeFailure(206,"bytes=1000-","bytes 1000-2000/2000"));
   assertEquals("invalid",StreamProxy.rangeFailure(206,"bytes=1000-","bytes 2000-1000/*"));
  }
+ @Test public void redirectedSeekKeepsRangeAndUsesMediaAccept()throws Exception{
+  java.net.ServerSocket server=new java.net.ServerSocket(0,2,java.net.InetAddress.getByName("127.0.0.1"));server.setSoTimeout(5000);
+  java.util.List<String> ranges=new java.util.concurrent.CopyOnWriteArrayList<>();
+  java.util.List<String> accepts=new java.util.concurrent.CopyOnWriteArrayList<>();
+  Thread worker=new Thread(()->{try{for(int i=0;i<2;i++)try(java.net.Socket socket=server.accept()){
+   java.io.BufferedReader r=new java.io.BufferedReader(new java.io.InputStreamReader(socket.getInputStream()));r.readLine();String line,accept="";
+   while((line=r.readLine())!=null&&!line.isEmpty()){if(line.toLowerCase().startsWith("range:"))ranges.add(line.substring(6).trim());if(line.toLowerCase().startsWith("accept:")){accept=line.substring(7).trim();accepts.add(accept);}}
+   String reply=i==0?"HTTP/1.1 302 Found\r\nLocation: /redirected\r\nContent-Length: 0\r\n":!"*/*".equals(accept)?"HTTP/1.1 406 Not Acceptable\r\nContent-Length: 0\r\n":"HTTP/1.1 206 Partial Content\r\nContent-Type: video/mp4\r\nContent-Range: bytes 2-4/10\r\nContent-Length: 3\r\n";
+   socket.getOutputStream().write((reply+"Connection: close\r\n\r\n").getBytes());if(i==1&&"*/*".equals(accept))socket.getOutputStream().write(new byte[]{2,3,4});
+  }}catch(Exception ignored){}});worker.setDaemon(true);worker.start();
+  try{StreamProxy proxy=new StreamProxy();String url=proxy.register("http://127.0.0.1:"+server.getLocalPort()+"/video");android.webkit.WebResourceResponse response=proxy.open(url.substring(url.lastIndexOf('/')+1),Collections.singletonMap("Range","bytes=2-4"));assertEquals(206,response.getStatusCode());assertEquals(2,response.getData().skip(2));assertEquals(2,response.getData().read());response.getData().close();assertEquals(Arrays.asList("bytes=2-4","bytes=2-4"),ranges);assertEquals(Arrays.asList("*/*","*/*"),accepts);}finally{server.close();worker.join(1000);}
+ }
  @Test public void tokenHidesCredentialsAndStablePerTarget() {
   StreamProxy p=new StreamProxy();String upstream="https://provider.example/live/test-user/test-password/123.ts";
   String token=p.register(upstream);assertTrue(token.startsWith(StreamProxy.ORIGIN+"/media/"));assertFalse(token.contains("test-user"));assertFalse(token.contains("test-password"));assertEquals(token,p.register(upstream));

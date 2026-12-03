@@ -17,6 +17,12 @@ const {chromium}=require(process.env.MM_PLAYWRIGHT_MODULE);
  await p.evaluate(()=>activeMedia.fail());await p.waitForFunction(()=>streamRetries===2&&activeMedia&&!recoveryPending);await p.waitForFunction(()=>!v.paused&&v.readyState>=3&&!pendingSeek&&pendingResume===null);await p.evaluate(()=>activeMedia.fail());await check('retry budget ends in clear stopped error',()=>playbackFault&&playbackPhase==='error'&&v.paused&&!activeMedia&&!playIntent);
  await p.evaluate(()=>restartFromBeginning());await p.waitForFunction(()=>v.currentTime>.2&&!v.paused);await p.evaluate(()=>{activeMedia.fail();pause()});await p.waitForTimeout(1800);await check('pause cancels automatic recovery',()=>v.paused&&!activeMedia&&!playIntent);await p.evaluate(()=>resume());await p.waitForFunction(()=>v.currentTime>.2&&!v.paused);checks++;
  await p.evaluate(()=>{activeMedia.fail();stop()});await p.waitForTimeout(1800);await check('stop cancels pending retry',()=>!current&&!activeMedia&&v.paused);
+ await p.evaluate(()=>play(item,undefined,true));await p.waitForFunction(()=>v.currentTime>.2&&!v.paused);
+ await p.evaluate(()=>{positions[key(item)]=65;trackSeek(110,true,'manual');activeMedia.fail();});
+ await p.waitForFunction(()=>!pendingSeek&&v.currentTime>=110&&!v.paused);
+ await check('seek network failure reloads once at requested position',()=>v.currentTime<120&&!playbackFault&&!resumeCover);
+ await p.evaluate(()=>{positions[key(item)]=65;trackSeek(140,true,'manual');activeMedia.fail();activeMedia.fail();});
+ await check('repeated seek failure stops and retains confirmed bookmark',()=>playbackFault&&!activeMedia&&positions[key(item)]===65);
  assert.deepEqual(errors,[]);assert(ranges>0);console.log('PASS '+checks+' checks; actual HTTP range playback; no page errors');
  }finally{await browser.close();server.closeAllConnections();server.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

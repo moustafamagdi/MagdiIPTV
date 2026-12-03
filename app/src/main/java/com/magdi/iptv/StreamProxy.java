@@ -29,7 +29,7 @@ final class StreamProxy {
    URL current=new URL(url);
    for(int redirects=0;redirects<=6;redirects++){
     if(!Arrays.asList("http","https").contains(current.getProtocol()))throw new IOException();
-    connection=(HttpURLConnection)current.openConnection();connection.setInstanceFollowRedirects(false);connection.setConnectTimeout(15000);connection.setReadTimeout(25000);connection.setRequestProperty("User-Agent","VLC/3.0.18 LibVLC/3.0.18");connection.setRequestProperty("Accept-Encoding","identity");
+    connection=(HttpURLConnection)current.openConnection();connection.setInstanceFollowRedirects(false);connection.setConnectTimeout(15000);connection.setReadTimeout(25000);connection.setRequestProperty("User-Agent","VLC/3.0.18 LibVLC/3.0.18");connection.setRequestProperty("Accept-Encoding","identity");connection.setRequestProperty("Accept","*/*");
     for(Map.Entry<String,String> h:requestHeaders.entrySet())if(h.getKey().equalsIgnoreCase("Range"))connection.setRequestProperty("Range",h.getValue());
     int code=connection.getResponseCode();if(code>=300&&code<400){String location=connection.getHeaderField("Location");connection.disconnect();if(location==null||redirects==6)throw new IOException();current=new URL(current,location);continue;}break;
    }
