@@ -147,7 +147,7 @@ function attach(url,ext,live,generation,resumeAt=null){if(Controller.isPhone())r
  if(pendingResume!==null)coverResume();
  let failed=false;const onFailure=()=>{
   if(failed||generation!==playGeneration)return;failed=true;clearTimeout(bufferTimer);
-  if(pendingSeek){failSeek();return;}
+  if(pendingSeek){retrySeek(pendingSeek);return;}
   if(playIntent&&live&&mode==='xtream'&&ext==='m3u8'&&$('format').value==='auto'&&attempt===0){message(t('tryTs'));play(current,'ts');return;}
   const media=activeMedia,wanted=playIntent;
   savePosition();
@@ -165,7 +165,7 @@ function attach(url,ext,live,generation,resumeAt=null){if(Controller.isPhone())r
 
  activeMedia.fail=onFailure;
  const onPlayRejected=e=>{if(generation!==playGeneration||e?.name==='AbortError')return;if(e?.name==='NotAllowedError'){cancelVideoRecovery();playIntent=false;setPlaybackPhase('paused');message(t('retry'));}else onFailure();};
- bufferTimer=setTimeout(()=>{if(v.readyState<2||recoveryPending||pendingResume!==null)onFailure();},30000);
+ bufferTimer=setTimeout(()=>{if(!pendingSeek&&(v.readyState<2||recoveryPending||pendingResume!==null))onFailure();},30000);
  if(ext==='m3u8'&&window.Hls?.isSupported()){
   engineName='hls';const hls=new Hls({enableWorker:false,maxBufferLength:25,backBufferLength:15,manifestLoadingMaxRetry:2,levelLoadingMaxRetry:2,fragLoadingMaxRetry:2});engine=hls;hls.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal)onFailure();});hls.on(Hls.Events.MANIFEST_PARSED,()=>{if(generation===playGeneration&&playIntent)v.play().catch(onPlayRejected);});hls.attachMedia(v);hls.loadSource(url);
  }else if(ext==='ts'&&window.mpegts?.isSupported()){
@@ -195,11 +195,15 @@ function canSeek(){return !Controller.isPhone()&&!!current&&current.type!=='live
 function updateSeekControls(){updateLiveControl();const enabled=canSeek();for(const id of ['seek','seek-back','seek-forward']){$(id).disabled=!enabled;$(id).hidden=!current||current.type==='live'||Controller.isPhone();}}
 function seekValid(op){return pendingSeek===op&&activeMedia&&op.generation===playGeneration&&Controller.matches(op.epoch,op.request);}
 function failSeek(){if(!pendingSeek)return;const origin=pendingSeek.origin;++playGeneration;destroyEngine();seekIssue=origin==='saved'?'resumeError':'seekError';setPlaybackPhase('error');message(t(seekIssue));emit('seek-failed',origin==='saved'?1:0);}
-function armSeek(op){clearTimeout(seekTimer);seekTimer=setTimeout(()=>{
+// A range request can spend 15s connecting and 25s awaiting data. Do not
+// tear it down at 18s and overlap it with a second provider connection.
+const SEEK_ATTEMPT_MS=45000;
+function retrySeek(op){
  if(!seekValid(op))return;if(op.reloaded){failSeek();return;}
  const media=activeMedia,generation=++playGeneration;destroyEngine();op.generation=generation;op.reloaded=true;pendingSeek=op;playIntent=op.wasPlaying;playbackFault=false;
  setPlaybackPhase('seeking');message(t('seekingVideo'));emit('seek-retry');attach(media.url,media.ext,false,generation,op.target);armSeek(op);
-},18000);}
+}
+function armSeek(op){clearTimeout(seekTimer);seekTimer=setTimeout(()=>retrySeek(op),SEEK_ATTEMPT_MS);}
 function trackSeek(target,wasPlaying,origin='native'){cancelVideoRecovery();cancelSeek();pendingResume=null;videoHealth.reset();seekIssue='';const op={target,wasPlaying,origin,generation:playGeneration,...Controller.credentials(),reloaded:false};pendingSeek=op;setPlaybackPhase('seeking');message(t('seekingVideo'));emit('seek-start',origin==='saved'?1:origin==='manual'?2:0);armSeek(op);return op;}
 function seekTo(target){
  if(!canSeek()||!Number.isFinite(target))return false;
