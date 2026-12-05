@@ -142,7 +142,8 @@ public final class PlayerView extends FrameLayout {
    });
   }
   @JavascriptInterface public void event(String kind,String state){
-   if(phone)return;
+   if(phone||state==null||state.length()>768)return;
+   if("playback-diagnostic".equals(kind)){timer.post(()->{if(closed)return;try{String detail=SupportPolicy.localPlaybackDetail(new JSONObject(state));if(detail!=null)Diagnostics.event(detail);}catch(JSONException ignored){}});return;}
    if(kind==null||!kind.matches("play|pause|waiting|playing|error|ended|telemetry|fullscreen|video-frozen|video-recovery-start|video-recovered|video-recovery-failed|video-recovery-exhausted|video-recovery-cancelled|seek-start|seek-retry|seek-failed|seek-complete"))return;
    timer.post(()->{if(closed)return;try{JSONObject s=new JSONObject(state);long now=android.os.SystemClock.elapsedRealtime();if("telemetry".equals(kind)&&now-lastTelemetry<10000)return;lastTelemetry=now;Diagnostics.event(surface+" media="+kind+" time="+s.optInt("time")+" ready="+s.optInt("ready")+" frames="+s.optLong("frames")+" engine="+(s.optString("engine").matches("hls|ts|native")?s.optString("engine"):"unknown")+" code="+s.optInt("code"));}catch(Exception ignored){}});
   }

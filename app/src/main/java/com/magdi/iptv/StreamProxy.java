@@ -12,19 +12,23 @@ import java.util.regex.*;
 final class StreamProxy {
  private static final java.util.concurrent.atomic.AtomicLong rangeIds=new java.util.concurrent.atomic.AtomicLong();
  static final String ORIGIN="https://app.magdi.local";
- private final LinkedHashMap<String,String> targets=new LinkedHashMap<>(64,.75f,true);
+ private static final class Target {final String url;final long lease;Target(String url,long lease){this.url=url;this.lease=lease;}}
+ private final LinkedHashMap<String,Target> targets=new LinkedHashMap<>(64,.75f,true);
  private final Map<String,String> reverse=new HashMap<>();
  synchronized void clear(){targets.clear();reverse.clear();}
- synchronized String register(String url){
+ synchronized String register(String url){return register(url,0);}
+ synchronized String register(String url,long request){
   URI u=URI.create(url);if(!("http".equalsIgnoreCase(u.getScheme())||"https".equalsIgnoreCase(u.getScheme()))||u.getHost()==null)throw new IllegalArgumentException("Unsupported media address");
-  String token=reverse.get(url);if(token==null){if(targets.size()>=4096){String oldest=targets.keySet().iterator().next();reverse.remove(targets.remove(oldest));}token=UUID.randomUUID().toString();targets.put(token,url);reverse.put(url,token);}else targets.get(token);
+  long lease=Math.max(0,Math.min(1000000000000L,request));String key=lease+"\n"+url;
+  String token=reverse.get(key);if(token==null){if(targets.size()>=4096){String oldest=targets.keySet().iterator().next();Target removed=targets.remove(oldest);reverse.remove(removed.lease+"\n"+removed.url);}token=UUID.randomUUID().toString();targets.put(token,new Target(url,lease));reverse.put(key,token);}else targets.get(token);
   return ORIGIN+"/media/"+token;
  }
  static WebResourceResponse reply(int code,String mime,String text){return new WebResourceResponse(mime,"UTF-8",code,code==200?"OK":"Request failed",Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8)));}
  WebResourceResponse open(String token,Map<String,String> requestHeaders){
-  String url;synchronized(this){url=targets.get(token);}if(url==null)return reply(404,"text/plain","Media expired; select it again");
+  Target target;synchronized(this){target=targets.get(token);}if(target==null)return reply(404,"text/plain","Media expired; select it again");
+  String url=target.url;
   HttpURLConnection connection=null;long rangeId=0,started=System.nanoTime();
-  for(Map.Entry<String,String> h:requestHeaders.entrySet())if(h.getKey().equalsIgnoreCase("Range")&&h.getValue().matches("bytes=[1-9][0-9]*-[0-9]*")){rangeId=rangeIds.incrementAndGet();Diagnostics.event("Range request id="+rangeId+" started");break;}
+  for(Map.Entry<String,String> h:requestHeaders.entrySet())if(h.getKey().equalsIgnoreCase("Range")&&h.getValue().matches("bytes=[1-9][0-9]*-[0-9]*")){rangeId=rangeIds.incrementAndGet();Diagnostics.event("Range request id="+rangeId+" started lease="+target.lease);break;}
   try {
    URL current=new URL(url);
    for(int redirects=0;redirects<=6;redirects++){
@@ -36,7 +40,7 @@ final class StreamProxy {
    int status=connection.getResponseCode();if(rangeId!=0)Diagnostics.event("Range response id="+rangeId+" status="+status+" headers-ms="+((System.nanoTime()-started)/1000000));if(status<200||status>=300){connection.disconnect();Diagnostics.event("Stream HTTP status="+status);return reply(status>=400&&status<=599?status:502,"text/plain","Stream unavailable");}
    String range=null;for(Map.Entry<String,String> h:requestHeaders.entrySet())if(h.getKey().equalsIgnoreCase("Range"))range=h.getValue();
    String rangeFailure=rangeFailure(status,range,connection.getHeaderField("Content-Range"));
-   if(rangeFailure!=null){connection.disconnect();Diagnostics.event("Stream range response="+rangeFailure);return reply(502,"text/plain","Requested media range unavailable");}
+   if(rangeFailure!=null){connection.disconnect();Diagnostics.event("Stream range response="+rangeFailure);if(rangeId!=0)Diagnostics.event("Range check id="+rangeId+" result="+rangeFailure);return reply(502,"text/plain","Requested media range unavailable");}
    String type=connection.getContentType();if(type==null)type="application/octet-stream";type=type.split(";")[0];
    InputStream in=connection.getInputStream();
    if(type.toLowerCase(Locale.ROOT).contains("mpegurl")||current.getPath().toLowerCase(Locale.ROOT).endsWith(".m3u8")){
