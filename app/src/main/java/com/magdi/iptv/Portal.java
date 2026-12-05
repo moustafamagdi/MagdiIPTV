@@ -106,7 +106,8 @@ final class Portal {
      if(!Arrays.asList("live","movie","series").contains(type)||!id.matches("[0-9]+")||!ext.matches("[A-Za-z0-9]{1,8}"))throw new IllegalArgumentException("Invalid stream selection");
      url=validHost(a.getString("host"))+"/"+type+"/"+enc(a.getString("username"))+"/"+enc(a.getString("password"))+"/"+id+"."+ext;
     }
-    streams.clear();return streams.register(url,args.optLong("request",0));
+    boolean vod=Arrays.asList("movie","series").contains(args.optString("type"));
+    streams.clear();return streams.register(url,vod?args.optLong("request",0):0);
    }
    default:throw new IllegalArgumentException("Unknown request");
   }

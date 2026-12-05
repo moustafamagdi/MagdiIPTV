@@ -28,7 +28,9 @@ final class StreamProxy {
   Target target;synchronized(this){target=targets.get(token);}if(target==null)return reply(404,"text/plain","Media expired; select it again");
   String url=target.url;
   HttpURLConnection connection=null;long rangeId=0,started=System.nanoTime();
-  for(Map.Entry<String,String> h:requestHeaders.entrySet())if(h.getKey().equalsIgnoreCase("Range")&&h.getValue().matches("bytes=[1-9][0-9]*-[0-9]*")){rangeId=rangeIds.incrementAndGet();Diagnostics.event("Range request id="+rangeId+" started lease="+target.lease);break;}
+  boolean seekRange=false;
+  for(Map.Entry<String,String> h:requestHeaders.entrySet())if(h.getKey().equalsIgnoreCase("Range")&&h.getValue().matches("bytes=[1-9][0-9]*-[0-9]*")){seekRange=true;break;}
+  if(seekRange||target.lease!=0){rangeId=rangeIds.incrementAndGet();Diagnostics.event("Range request id="+rangeId+" started lease="+target.lease+" mode="+(seekRange?"nonzero":"initial"));}
   try {
    URL current=new URL(url);
    for(int redirects=0;redirects<=6;redirects++){
@@ -37,7 +39,7 @@ final class StreamProxy {
     for(Map.Entry<String,String> h:requestHeaders.entrySet())if(h.getKey().equalsIgnoreCase("Range"))connection.setRequestProperty("Range",h.getValue());
     int code=connection.getResponseCode();if(code>=300&&code<400){String location=connection.getHeaderField("Location");connection.disconnect();if(location==null||redirects==6)throw new IOException();current=new URL(current,location);continue;}break;
    }
-   int status=connection.getResponseCode();if(rangeId!=0)Diagnostics.event("Range response id="+rangeId+" status="+status+" headers-ms="+((System.nanoTime()-started)/1000000));if(status<200||status>=300){connection.disconnect();Diagnostics.event("Stream HTTP status="+status);return reply(status>=400&&status<=599?status:502,"text/plain","Stream unavailable");}
+   int status=connection.getResponseCode();if(rangeId!=0)Diagnostics.event((seekRange?"Range response":"Initial response")+" id="+rangeId+" status="+status+" headers-ms="+((System.nanoTime()-started)/1000000));if(status<200||status>=300){connection.disconnect();Diagnostics.event("Stream HTTP status="+status);return reply(status>=400&&status<=599?status:502,"text/plain","Stream unavailable");}
    String range=null;for(Map.Entry<String,String> h:requestHeaders.entrySet())if(h.getKey().equalsIgnoreCase("Range"))range=h.getValue();
    String rangeFailure=rangeFailure(status,range,connection.getHeaderField("Content-Range"));
    if(rangeFailure!=null){connection.disconnect();Diagnostics.event("Stream range response="+rangeFailure);if(rangeId!=0)Diagnostics.event("Range check id="+rangeId+" result="+rangeFailure);return reply(502,"text/plain","Requested media range unavailable");}
