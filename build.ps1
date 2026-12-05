@@ -12,12 +12,13 @@ $seed=Join-Path $PSScriptRoot 'app/build/generated/privateAssets/initial-account
 if((Test-Path -LiteralPath $seed) -and !$Personal){Remove-Item -LiteralPath $seed}
 try {
  $tasks=@(':app:assembleRelease',':app:assembleDebug')
- if($Checks){& node --test tests/video-health.mjs;if($LASTEXITCODE -ne 0){throw 'Video health checks failed'};$tasks+=@(':backend:check',':app:lintRelease',':app:testDebugUnitTest')}
+ if($Checks){& node --test tests/video-health.mjs tests/seek-recovery.test.cjs;if($LASTEXITCODE -ne 0){throw 'Playback checks failed'};$tasks+=@(':backend:check',':app:lintRelease',':app:testDebugUnitTest')}
  & "$toolBase/gradle/gradle-8.11.1/bin/gradle.bat" --no-daemon @tasks
  if($LASTEXITCODE -ne 0){throw 'Build or checks failed'}
- $version=[regex]::Match((Get-Content 'app/build.gradle' -Raw),"versionName '([0-9]+\.[0-9]+\.[0-9]+)").Groups[1].Value
+ $version=[regex]::Match((Get-Content 'app/build.gradle' -Raw),'\bversionName\s+[''"](?<version>[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)[''"]').Groups['version'].Value
  if(!$version){throw 'Unable to read APK version'}
  $name=if($Personal){"MM-IPTV-$version-personal.apk"}else{"MM-IPTV-$version.apk"}
+ New-Item -ItemType Directory -Path dist -Force | Out-Null
  Copy-Item app/build/outputs/apk/release/app-release.apk "dist/$name"
  & "$toolBase/sdk/build-tools/36.0.0/apksigner.bat" verify --print-certs "dist/$name"
  if($LASTEXITCODE -ne 0){throw 'APK signature invalid'}
