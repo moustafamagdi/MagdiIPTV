@@ -171,7 +171,9 @@ function attach(url,ext,live,generation,resumeAt=null){if(Controller.isPhone())r
  activeMedia.fail=onFailure;
  const onPlayRejected=e=>{if(generation!==playGeneration||e?.name==='AbortError')return;if(e?.name==='NotAllowedError'){cancelVideoRecovery();playIntent=false;setPlaybackPhase('paused');message(t('retry'));}else onFailure(e?.name==='NotSupportedError'?'not-supported':'play-rejected');};
  bufferTimer=setTimeout(()=>{if(!pendingSeek&&(v.readyState<2||recoveryPending||pendingResume!==null))onFailure('startup-timeout');},30000);
- if(ext==='m3u8'&&window.Hls?.isSupported()){
+ if(ext==='avi'&&!current?.offline&&window.AviPlayback){
+  engineName='native';engine=AviPlayback.start(url,Controller.credentials());if(playIntent)v.play().catch(onPlayRejected);
+ }else if(ext==='m3u8'&&window.Hls?.isSupported()){
   engineName='hls';const hls=new Hls({enableWorker:false,maxBufferLength:25,backBufferLength:15,manifestLoadingMaxRetry:2,levelLoadingMaxRetry:2,fragLoadingMaxRetry:2});engine=hls;hls.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal)onFailure('hls-fatal');});hls.on(Hls.Events.MANIFEST_PARSED,()=>{if(generation===playGeneration&&playIntent)v.play().catch(onPlayRejected);});hls.attachMedia(v);hls.loadSource(url);
  }else if(ext==='ts'&&window.mpegts?.isSupported()){
   // Prefer continuity over minimum live latency: retain the adaptive IO buffer
@@ -222,7 +224,7 @@ function seekTo(target){
 function seekBy(seconds){if(Controller.isPhone())return Controller.command('seekBy',{seconds});return seekTo((pendingSeek?.target??v.currentTime)+seconds);}
 function seekHasProgress(op,video){
  const time=video.currentTime;
- if(video.seeking||video.readyState<2||!Number.isFinite(time)||Math.abs(time-op.target)>2){op.probe=null;return false;}
+ if(video.seeking||video.readyState<2||!Number.isFinite(time)||Math.abs(time-op.target)>(video.__aviPlayback===true?5:2)){op.probe=null;return false;}
  if(!op.wasPlaying||video.ended)return true;
  if(video.paused||video.readyState<3)return false;
  const quality=video.getVideoPlaybackQuality?.(),frames=quality?quality.totalVideoFrames-quality.droppedVideoFrames:null;

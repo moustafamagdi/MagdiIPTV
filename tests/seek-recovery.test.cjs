@@ -42,3 +42,10 @@ test('hidden car seek confirms advancing audio clock without rendered frames',()
  assert.equal(ctx.seekHasProgress(op,sample(20,100)),false);
  assert.equal(ctx.seekHasProgress(op,sample(20.2,100)),true);
 });
+test('AVI buffered clock ticks can complete a seek without relaxing HTML media checks',()=>{
+ const op={target:20,wasPlaying:true};
+ assert.equal(seekContext.seekHasProgress(op,sample(20,100,{__aviPlayback:true})),false);
+ assert.equal(seekContext.seekHasProgress(op,sample(22.5,110,{__aviPlayback:true})),true);
+ assert.equal(seekContext.seekHasProgress({target:20,wasPlaying:true},sample(22.5,110)),false);
+ assert.equal(seekContext.seekHasProgress({target:20,wasPlaying:true},sample(27,120,{__aviPlayback:true})),false);
+});

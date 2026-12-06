@@ -16,6 +16,13 @@ final class StreamProxy {
  private final LinkedHashMap<String,Target> targets=new LinkedHashMap<>(64,.75f,true);
  private final Map<String,String> reverse=new HashMap<>();
  synchronized void clear(){targets.clear();reverse.clear();}
+ synchronized String aviTarget(String local,long lease){
+  String prefix=ORIGIN+"/media/";if(local==null||!local.startsWith(prefix))throw new IllegalArgumentException();
+  Target t=targets.get(local.substring(prefix.length()));
+  if(t==null||t.lease!=lease||lease<=0)throw new IllegalArgumentException();
+  if(!URI.create(t.url).getPath().toLowerCase(Locale.ROOT).endsWith(".avi"))throw new IllegalArgumentException();
+  return t.url;
+ }
  synchronized String register(String url){return register(url,0);}
  synchronized String register(String url,long request){
   URI u=URI.create(url);if(!("http".equalsIgnoreCase(u.getScheme())||"https".equalsIgnoreCase(u.getScheme()))||u.getHost()==null)throw new IllegalArgumentException("Unsupported media address");

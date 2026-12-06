@@ -4,7 +4,8 @@ android {
  namespace 'com.magdi.iptv'
  compileSdk 36
  buildToolsVersion '36.0.0'
- defaultConfig { applicationId 'com.magdi.iptv'; minSdk 30; targetSdk 36; versionCode 73; versionName "0.1.65-preview" }
+ defaultConfig { applicationId 'com.magdi.iptv'; minSdk 30; targetSdk 36; versionCode 74; versionName "0.1.66-preview" }
+ if(project.hasProperty('aviTestAbi')) defaultConfig.ndk.abiFilters.add(project.property('aviTestAbi'))
  signingConfigs { personal { storeFile rootProject.file('.private/signing/magdi-release.p12'); storePassword System.getenv('MAGDI_STORE_PASSWORD'); keyAlias 'magdi-mirror'; keyPassword System.getenv('MAGDI_STORE_PASSWORD') } }
  buildTypes { release { if(hasPersonalSigning) signingConfig signingConfigs.personal }; debug { if(hasPersonalSigning) signingConfig signingConfigs.personal } }
  testOptions { unitTests.includeAndroidResources = true }
@@ -25,6 +26,7 @@ tasks.register('privateSeed') {
 }
 tasks.named('preBuild') { dependsOn 'privateSeed' }
 dependencies {
+ implementation('org.videolan.android:libvlc-all:3.7.8') { exclude group: 'androidx.legacy', module: 'legacy-support-v4' }
  implementation project(':backend')
  implementation files('libs/aauto.aar')
  implementation 'com.android.support:support-v4:25.3.1'
