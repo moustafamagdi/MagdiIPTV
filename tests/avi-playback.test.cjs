@@ -19,3 +19,24 @@ engine.destroy();assert.equal(adapter.active(),false);assert.equal(v.getVideoPla
 adapter.start('https://app.magdi.local/media/new',{epoch:3,request:7});adapter.receive(first.token,{time:99},'playing');assert.equal(v.currentTime,0,'stale native event must not overwrite new selection');
 adapter.stop();v.play();assert.equal(v.values.paused,false,'ordinary HTML playback still works');
 console.log('PASS AVI adapter: metadata, native controls, muted resume, stale callback isolation, HTML playback restoration');
+
+// Exercise the real resume-cover functions across native/native and native/HTML handoff.
+context.v=v;context.resumeCover=null;
+v.classList={contains:()=>false,add(){},remove(){}};
+const app=fs.readFileSync('app/src/main/assets/www/app.js','utf8');
+vm.runInNewContext(app.slice(app.indexOf('function coverResume()'),app.indexOf('let pendingSeek=')),context);
+for(let selection=0;selection<3;selection++){
+ v.muted=false;context.coverResume();
+ adapter.start('https://app.magdi.local/media/fixture',{epoch:3,request:7});
+ assert.equal(calls.filter(c=>c.action==='start').at(-1).muted,true,'resume starts silently');
+ context.uncoverResume();assert.equal(v.muted,false,'resume restores audio');
+ adapter.stop();assert.equal(v.muted,false,'stopping native playback must not resurrect temporary resume mute');
+ adapter.start('https://app.magdi.local/media/next',{epoch:3,request:7});
+ assert.equal(calls.filter(c=>c.action==='start').at(-1).muted,false,'next movie/episode starts with audio');
+ adapter.stop();
+}
+v.muted=true;context.coverResume();adapter.start('fixture',{epoch:3,request:7});context.uncoverResume();adapter.stop();
+assert.equal(v.muted,true,'explicit user mute survives resume and handoff');
+v.muted=false;context.coverResume();adapter.start('fixture',{epoch:3,request:7});adapter.stop();context.uncoverResume();
+assert.equal(v.muted,false,'aborting a pending resume restores original mute');
+console.log('PASS resume audio handoff: repeated selections, HTML restoration, explicit mute and cancelled resume');
