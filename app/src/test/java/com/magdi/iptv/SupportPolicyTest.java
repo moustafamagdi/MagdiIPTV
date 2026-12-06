@@ -38,13 +38,13 @@ public class SupportPolicyTest {
   assertEquals("video-recovery-failed",SupportPolicy.event("car media=video-recovery-exhausted time=0 ready=1 frames=8 engine=native code=2",100).optString("state"));
   assertNull(SupportPolicy.event("car media=video-recovery-cancelled time=0 ready=1 frames=8 engine=native code=2",100));
  }
- @Test public void localDetailsAreBoundedAndNeverRoutedToUpload()throws Exception{
+ @Test public void detailsAreBoundedAndRoutedToUpload()throws Exception{
   JSONObject input=new JSONObject().put("state","seek-retry").put("reason","media-error").put("container","MKV")
    .put("content","vod").put("engine","native").put("origin","manual").put("request",17).put("ready",10)
    .put("frames",5).put("mediaCode",4).put("url","https://private.test/secret").put("title","Private movie");
   String detail=SupportPolicy.localPlaybackDetail(input);
   assertEquals("Playback detail state=seek-retry reason=media-error content=vod container=mkv engine=native origin=manual attempt=1 lease=17 ready=4 frames=5 media-code=4",detail);
-  assertNull(SupportPolicy.event(detail,100));
+  assertEquals("playback-detail",SupportPolicy.event(detail,100).optString("kind"));
   assertTrue(SupportPolicy.localPlaybackDetail(input.put("container","http://private")).contains("container=unknown"));
   assertNull(SupportPolicy.localPlaybackDetail(input.put("reason","URL https://private")));
  }

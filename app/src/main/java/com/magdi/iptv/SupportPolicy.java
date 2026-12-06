@@ -5,6 +5,7 @@ import java.util.regex.*;
 final class SupportPolicy {
  static final String MEDIA="play|pause|waiting|playing|error|ended|telemetry|fullscreen|video-frozen|video-recovery-start|video-recovered|video-recovery-failed|video-recovery-exhausted|video-recovery-complete|seek-start|seek-retry|seek-failed|seek-complete";
  static JSONObject event(String s,long at){try{
+  JSONObject detail=VodSupportPolicy.event(s,at);if(detail!=null)return detail;
   JSONObject o=new JSONObject().put("at",at);Matcher m=Pattern.compile("^(car|phone) media=("+MEDIA+") time=(\\d+) ready=(\\d+) frames=(\\d+) engine=(native|hls|ts|unknown) code=(-?\\d+)$").matcher(s);
   if(m.matches())return o.put("kind","media").put("state",mediaState(m.group(2))).put("time",bounded(m.group(3))).put("ready",bounded(m.group(4))).put("frames",bounded(m.group(5))).put("code",bounded(m.group(7))).put("source",m.group(1)).put("engine",m.group(6));
   m=Pattern.compile("^Range response id=([0-9]{1,16}) status=([1-5][0-9]{2}) headers-ms=([0-9]{1,12})$").matcher(s);
