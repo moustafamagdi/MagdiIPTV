@@ -227,7 +227,7 @@ function seekHasProgress(op,video){
  if(video.paused||video.readyState<3)return false;
  const quality=video.getVideoPlaybackQuality?.(),frames=quality?quality.totalVideoFrames-quality.droppedVideoFrames:null;
  if(!op.probe||time<op.probe.time||(frames!==null&&op.probe.frames!==null&&frames<op.probe.frames)){op.probe={time,frames};return false;}
- return time-op.probe.time>=.08&&(!video.videoWidth||frames===null||(op.probe.frames!==null&&frames>op.probe.frames));
+ return time-op.probe.time>=.08&&(!carHostVisible||!video.videoWidth||frames===null||(op.probe.frames!==null&&frames>op.probe.frames));
 }
 function finishSeek(){const op=pendingSeek;if(!op||!seekValid(op)||!seekHasProgress(op,v))return;playbackDiagnostic('seek-complete','ok',op);cancelSeek();uncoverResume();clearTimeout(bufferTimer);seekIssue='';message('');setPlaybackPhase(v.paused?'paused':v.ended?'ended':'playing');savePosition();emit('seek-complete');}
 v.addEventListener('seeking',()=>{if(!recoveryPending&&current?.type!=='live'&&activeMedia&&Number.isFinite(v.currentTime)&&(!pendingSeek||Math.abs(v.currentTime-pendingSeek.target)>2))trackSeek(v.currentTime,pendingSeek?.wasPlaying??(!v.paused&&!v.ended));});

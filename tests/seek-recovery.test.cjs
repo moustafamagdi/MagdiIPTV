@@ -4,7 +4,7 @@ function setup(){let timer,attempts=0,failures=0;const op={generation:1,epoch:1,
 test('slow range response gets 45s, one retry, then stops',()=>{const s=setup();s.c.armSeek(s.op);assert.equal(s.timer().ms,45000);s.timer().fn();assert.equal(s.attempts(),1);assert.equal(s.c.playIntent,false);s.timer().fn();assert.equal(s.failures(),1);assert.equal(s.attempts(),1);});
 test('network failure can retry before deadline and stale timer cannot restart selection',()=>{const s=setup();s.c.retrySeek(s.op);assert.equal(s.attempts(),1);s.c.playGeneration++;s.timer().fn();assert.equal(s.attempts(),1);assert.equal(s.failures(),0);});
 test('disconnected controller cannot retry',()=>{const s=setup();s.c.Controller.matches=()=>false;s.c.retrySeek(s.op);assert.equal(s.attempts(),0);});
-const seekContext=vm.createContext({});
+const seekContext=vm.createContext({carHostVisible:true});
 vm.runInContext(source.slice(source.indexOf('function seekHasProgress'),source.indexOf('function finishSeek')),seekContext);
 function sample(time,frames,options={}){return {currentTime:time,seeking:false,paused:false,ended:false,readyState:4,videoWidth:640,getVideoPlaybackQuality:()=>({totalVideoFrames:frames,droppedVideoFrames:0}),...options};}
 test('playing seek requires target, real clock progress and new frames, not just a seeked event',()=>{
@@ -32,4 +32,13 @@ test('seek failure snapshots diagnostic data before teardown',()=>{
  const order=[];const ctx={pendingSeek:{origin:'saved'},playGeneration:1,playbackDiagnostic:(...a)=>order.push(a.slice(0,2)),emit:(...a)=>order.push(a),destroyEngine:()=>order.push('destroy'),setPlaybackPhase:()=>{},message:()=>{},t:x=>x};
  vm.runInNewContext(source.slice(source.indexOf('function failSeek'),source.indexOf('// A range request')),ctx);ctx.failSeek('media-error');
  assert.deepEqual(order,[['seek-failed','media-error'],['seek-failed',1],'destroy']);
+});
+
+test('hidden car seek confirms advancing audio clock without rendered frames',()=>{
+ const ctx=vm.createContext({carHostVisible:false});
+ vm.runInContext(source.slice(source.indexOf('function seekHasProgress'),source.indexOf('function finishSeek')),ctx);
+ const op={target:20,wasPlaying:true};
+ assert.equal(ctx.seekHasProgress(op,sample(20,100)),false);
+ assert.equal(ctx.seekHasProgress(op,sample(20,100)),false);
+ assert.equal(ctx.seekHasProgress(op,sample(20.2,100)),true);
 });
