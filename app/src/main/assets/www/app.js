@@ -126,7 +126,7 @@ function render(){const list=$('list');list.replaceChildren();$('count').textCon
 function phaseLabel(phase){return t({seeking:'seekingVideo',recovering:'recoveringVideo',loading:'starting',buffering:'buffering',playing:'playingNow',paused:'pausedState',error:'retrySelection',ended:'endedState'}[phase]||'starting');}
 function updateCard(row){const active=!!current&&row.dataset.key===key(current),opening=seriesLoading&&row.dataset.key===openingSeriesKey,phase=opening?'loading':active?playbackPhase:'idle';row.classList.toggle('active',active||opening);row.classList.toggle('is-loading',['loading','recovering','seeking'].includes(phase));row.classList.toggle('is-error',phase==='error');const status=row.querySelector('.selection-status'),pick=row.querySelector('.pick');status.hidden=phase==='idle';status.textContent=opening?t('loadingEpisodes'):phaseLabel(phase);pick.setAttribute('aria-busy',String(['loading','recovering'].includes(phase)));if(active)pick.setAttribute('aria-current','true');else pick.removeAttribute('aria-current');}
 function updateCards(){document.querySelectorAll('.card[data-key]').forEach(updateCard);}
-function setPlaybackPhase(phase){document.body.classList.toggle("has-media",!!current);if(phase==='error')playbackFault=true;$('restart-start').hidden=Controller.isPhone()||phase!=='error'||!current||current.type==='live';playbackPhase=phase;Controller.publish();updateCards();const feedback=$('selection-feedback');if(!current||feedback.hidden)return;clearTimeout(feedbackTimer);feedback.classList.toggle('is-loading',['loading','recovering'].includes(phase));feedback.classList.toggle('is-error',phase==='error');$('selection-state').textContent=phaseLabel(phase);if(!['loading','recovering','seeking','error'].includes(phase))feedbackTimer=setTimeout(()=>{feedback.hidden=true;},3000);}
+function setPlaybackPhase(phase){document.body.classList.toggle("has-media",!!current);if(phase==='error')playbackFault=true;$('restart-start').hidden=Controller.isPhone()||!['loading','buffering','seeking','recovering','error'].includes(phase)||!current||current.type==='live';playbackPhase=phase;Controller.publish();updateCards();const feedback=$('selection-feedback');if(!current||feedback.hidden)return;clearTimeout(feedbackTimer);feedback.classList.toggle('is-loading',['loading','recovering'].includes(phase));feedback.classList.toggle('is-error',phase==='error');$('selection-state').textContent=phaseLabel(phase);if(!['loading','recovering','seeking','error'].includes(phase))feedbackTimer=setTimeout(()=>{feedback.hidden=true;},3000);}
 function showSelection(){if(!current)return;$('selection-title').textContent=current.name;$('selection-feedback').hidden=false;setPlaybackPhase(playbackPhase);}
 function selectItem(item){if(item.type==='series'){openSeries(item);return;}if($('episodes-dialog').open)$('episodes-dialog').close();if(current&&key(current)===key(item)&&['loading','recovering','playing','paused'].includes(playbackPhase)){showSelection();if(playbackPhase==='paused')resume();return;}Controller.localSelection();play(item);}
 function pressFeedback(button){let start;const clear=()=>{button.classList.remove('pressed');start=null;};button.addEventListener('pointerdown',e=>{if(e.isPrimary&&e.button===0){start={x:e.clientX,y:e.clientY};button.classList.add('pressed');}},{passive:true});button.addEventListener('pointermove',e=>{if(start&&Math.hypot(e.clientX-start.x,e.clientY-start.y)>10)clear();},{passive:true});for(const name of ['pointerup','pointercancel','pointerleave','lostpointercapture','blur'])button.addEventListener(name,clear);}
@@ -171,7 +171,7 @@ function attach(url,ext,live,generation,resumeAt=null){if(Controller.isPhone())r
  activeMedia.fail=onFailure;
  const onPlayRejected=e=>{if(generation!==playGeneration||e?.name==='AbortError')return;if(e?.name==='NotAllowedError'){cancelVideoRecovery();playIntent=false;setPlaybackPhase('paused');message(t('retry'));}else onFailure(e?.name==='NotSupportedError'?'not-supported':'play-rejected');};
  bufferTimer=setTimeout(()=>{if(!pendingSeek&&(v.readyState<2||recoveryPending||pendingResume!==null))onFailure('startup-timeout');},30000);
- if(ext==='avi'&&!current?.offline&&window.AviPlayback){
+ if(['avi','mkv'].includes(ext)&&!current?.offline&&window.AviPlayback){
   engineName='native';engine=AviPlayback.start(url,Controller.credentials());if(playIntent)v.play().catch(onPlayRejected);
  }else if(ext==='m3u8'&&window.Hls?.isSupported()){
   engineName='hls';const hls=new Hls({enableWorker:false,maxBufferLength:25,backBufferLength:15,manifestLoadingMaxRetry:2,levelLoadingMaxRetry:2,fragLoadingMaxRetry:2});engine=hls;hls.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal)onFailure('hls-fatal');});hls.on(Hls.Events.MANIFEST_PARSED,()=>{if(generation===playGeneration&&playIntent)v.play().catch(onPlayRejected);});hls.attachMedia(v);hls.loadSource(url);
@@ -211,15 +211,18 @@ function retrySeek(op,reason='seek-timeout'){
  const media=activeMedia,generation=++playGeneration;destroyEngine();op.probe=null;op.generation=generation;op.reloaded=true;pendingSeek=op;playIntent=op.wasPlaying;playbackFault=false;
  setPlaybackPhase('seeking');message(t('seekingVideo'));attach(media.url,media.ext,false,generation,op.target);armSeek(op);
 }
+// Metadata may change repeatedly while the demuxer is reading its index.
+// Assign once per attachment: repeated assignments restart the same network seek.
+function applySeek(op){if(!seekValid(op)||op.appliedGeneration===playGeneration)return;op.appliedGeneration=playGeneration;try{v.currentTime=op.target;}catch{failSeek();}}
 function armSeek(op){clearTimeout(seekTimer);seekTimer=setTimeout(()=>retrySeek(op),SEEK_ATTEMPT_MS);}
-function trackSeek(target,wasPlaying,origin='native'){cancelVideoRecovery();cancelSeek();pendingResume=null;videoHealth.reset();seekIssue='';const op={target,wasPlaying,origin,generation:playGeneration,...Controller.credentials(),reloaded:false};pendingSeek=op;setPlaybackPhase('seeking');message(t('seekingVideo'));emit('seek-start',origin==='saved'?1:origin==='manual'?2:0);armSeek(op);return op;}
+function trackSeek(target,wasPlaying,origin='native'){cancelVideoRecovery();cancelSeek();pendingResume=null;videoHealth.reset();seekIssue='';const op={target,wasPlaying,origin,generation:playGeneration,...Controller.credentials(),reloaded:false};if(origin==='native')op.appliedGeneration=playGeneration;pendingSeek=op;clearTimeout(bufferTimer);setPlaybackPhase('seeking');message(t('seekingVideo'));emit('seek-start',origin==='saved'?1:origin==='manual'?2:0);armSeek(op);return op;}
 function seekTo(target){
  if(!canSeek()||!Number.isFinite(target))return false;
  target=Math.max(0,Math.min(v.duration-.05,target));
  // Seekable is not the same as buffered: do not silently turn a half-film jump into a short jump.
  let allowed=false;for(let i=0;i<v.seekable.length;i++)if(target>=v.seekable.start(i)&&target<=v.seekable.end(i)){allowed=true;break;}
  if(!allowed){seekIssue='seekUnavailable';message(t('seekUnavailable'));Controller.publish();return false;}
- const wanted=pendingSeek?.wasPlaying??(!v.paused&&!v.ended);trackSeek(target,wanted,'manual');try{v.currentTime=target;}catch{failSeek();return false;}return true;
+ const wanted=pendingSeek?.wasPlaying??(!v.paused&&!v.ended);const op=trackSeek(target,wanted,'manual');applySeek(op);return !!pendingSeek;
 }
 function seekBy(seconds){if(Controller.isPhone())return Controller.command('seekBy',{seconds});return seekTo((pendingSeek?.target??v.currentTime)+seconds);}
 function seekHasProgress(op,video){
@@ -232,7 +235,7 @@ function seekHasProgress(op,video){
  return time-op.probe.time>=.08&&(!carHostVisible||!video.videoWidth||frames===null||(op.probe.frames!==null&&frames>op.probe.frames));
 }
 function finishSeek(){const op=pendingSeek;if(!op||!seekValid(op)||!seekHasProgress(op,v))return;playbackDiagnostic('seek-complete','ok',op);cancelSeek();uncoverResume();clearTimeout(bufferTimer);seekIssue='';message('');setPlaybackPhase(v.paused?'paused':v.ended?'ended':'playing');savePosition();emit('seek-complete');}
-v.addEventListener('seeking',()=>{if(!recoveryPending&&current?.type!=='live'&&activeMedia&&Number.isFinite(v.currentTime)&&(!pendingSeek||Math.abs(v.currentTime-pendingSeek.target)>2))trackSeek(v.currentTime,pendingSeek?.wasPlaying??(!v.paused&&!v.ended));});
+v.addEventListener('seeking',()=>{if(!recoveryPending&&current?.type!=='live'&&activeMedia&&Number.isFinite(v.currentTime)&&(pendingResume===null)&&(!pendingSeek||(pendingSeek.appliedGeneration===playGeneration&&Math.abs(v.currentTime-pendingSeek.target)>2&&!v.__aviPlayback)))trackSeek(v.currentTime,pendingSeek?.wasPlaying??(!v.paused&&!v.ended));});
 for(const event of ['seeked','canplay','playing','timeupdate'])v.addEventListener(event,finishSeek);
 v.addEventListener('pause',()=>{if(pendingSeek&&v.paused){pendingSeek.wasPlaying=false;finishSeek();}});
 
@@ -287,14 +290,14 @@ v.addEventListener('waiting',()=>{if(activeMedia&&playIntent&&!pendingSeek&&!rec
 function prepareResume(){
  const media=activeMedia;
  if(!media||media.generation!==playGeneration||!current||current.type==='live'||v.readyState<1)return;
- if(pendingSeek){pendingResume=null;try{v.currentTime=pendingSeek.target;}catch{failSeek();}return;}
+ if(pendingSeek){media.resumeApplied=true;pendingResume=null;applySeek(pendingSeek);return;}
  if(media.resumeApplied)return;
  if(!Number.isFinite(v.duration)||v.duration<=0)return;
  media.resumeApplied=true;
  const position=media.resumeAt;
  pendingResume=Number.isFinite(position)&&position>5&&position<v.duration-15?position:null;
  if(pendingResume===null){uncoverResume();return;}
- const target=pendingResume;pendingResume=null;trackSeek(target,playIntent,'saved');try{v.currentTime=target;}catch{failSeek();}
+ const target=pendingResume;pendingResume=null;const op=trackSeek(target,playIntent,'saved');applySeek(op);
 }
 for(const event of ['loadedmetadata','durationchange'])v.addEventListener(event,prepareResume);
 function clock(s){if(!Number.isFinite(s))return '--:--';return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');}

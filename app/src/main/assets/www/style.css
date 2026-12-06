@@ -167,3 +167,5 @@ body:not(.controller) .top-actions .library-downloads{float:none;margin:0;min-he
 
 /* Decode the saved-position frame without exposing the initial frame or audio. */
 .player-box video.resume-pending{opacity:0}
+
+.controller-restart{display:block;min-height:48px;margin:12px auto;padding:10px 18px;border:1px solid var(--line,#405767)}

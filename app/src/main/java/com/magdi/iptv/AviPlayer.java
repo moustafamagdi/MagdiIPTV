@@ -11,11 +11,11 @@ import org.videolan.libvlc.*;
 import org.videolan.libvlc.interfaces.IMedia;
 import java.util.*;
 
-/** AVI-only native surface. The existing document still owns selection, history and controls. */
+/** Native AVI/MKV surface. The document still owns selection, history and controls. */
 final class AviPlayer {
  interface Sink {void state(long token,JSONObject state,String event);void action(String script);}
  private final FrameLayout host,layer;private final TextureView texture;private final LinearLayout controls,side;
- private final SeekBar seek;private final TextView time;private final Button toggle,exit,fit;
+ private final SeekBar seek;private final TextView time;private final Button toggle,exit,fit,restart;
  private final Handler handler=new Handler(Looper.getMainLooper());private final Sink sink;private final AudioManager audio;
  private LibVLC lib;private MediaPlayer player;private Media media;private long token;private boolean ready,buffering,ended,failed,seeking,dragging,wanted,focusResume,muted,fill,full,ar;
  private int width=1,height=1;private long seekAt;
@@ -40,6 +40,9 @@ final class AviPlayer {
   time=new TextView(c);time.setTextColor(-1);time.setTextSize(13);row.addView(time,new LinearLayout.LayoutParams(0,-2,1));
   side=new LinearLayout(c);side.setOrientation(LinearLayout.VERTICAL);FrameLayout.LayoutParams left=new FrameLayout.LayoutParams(-2,-2,Gravity.LEFT|Gravity.CENTER_VERTICAL);layer.addView(side,left);
   exit=button(side,"×",()->sink.action("toggleFullscreen()"));fit=button(side,"Fit / Fill",()->sink.action("toggleVideoFill()"));
+  restart=new Button(c);restart.setText("Start from beginning");restart.setTextColor(-1);restart.setBackgroundColor(0xff1b5048);restart.setVisibility(View.GONE);
+  FrameLayout.LayoutParams restartPosition=new FrameLayout.LayoutParams(-2,dp(52),Gravity.CENTER);layer.addView(restart,restartPosition);
+  restart.setOnClickListener(v->{restart.setEnabled(false);sink.action("restartFromBeginning()");});
   seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar s,int p,boolean user){}public void onStartTrackingTouch(SeekBar s){dragging=true;handler.removeCallbacks(hide);}public void onStopTrackingTouch(SeekBar s){dragging=false;if(player!=null&&player.isSeekable())sink.action("seekTo("+(s.getProgress()/10000.0*player.getLength()/1000.0)+")");showControls();}});
   layer.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->resize());
  }
@@ -79,6 +82,7 @@ final class AviPlayer {
   FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(Math.max(1,w),Math.max(1,h));p.leftMargin=x;p.topMargin=y;
   FrameLayout.LayoutParams old=(FrameLayout.LayoutParams)layer.getLayoutParams();if(old==null||old.width!=p.width||old.height!=p.height||old.leftMargin!=x||old.topMargin!=y)layer.setLayoutParams(p);
   layer.setVisibility(w>0&&h>0&&y+h>0&&y<host.getHeight()&&!a.optBoolean("hidden")?View.VISIBLE:View.GONE);
+  restart.setText(a.optBoolean("ar")?"ابدأ من البداية":"Start from beginning");restart.setVisibility(a.optBoolean("restart")?View.VISIBLE:View.GONE);restart.setEnabled(true);
   texture.setAlpha(a.optBoolean("covered")?0f:1f);boolean changed=fill!=a.optBoolean("fill");fill=a.optBoolean("fill");full=a.optBoolean("full");ar=a.optBoolean("ar");exit.setText(full?"×":"⛶");exit.setContentDescription(ar?"ملء الشاشة / خروج":"Fullscreen / Exit");fit.setText(ar?(fill?"كاملة":"ملء"):(fill?"Fit":"Fill"));fit.setVisibility(full?View.VISIBLE:View.GONE);if(changed)resize();
  }
  private void resize(){if(player==null||layer.getWidth()<=0||layer.getHeight()<=0)return;int w=layer.getWidth(),h=layer.getHeight();double ratio=(double)width/height;int tw=w,th=(int)(w/ratio);if((!fill&&th>h)||(fill&&th<h)){th=h;tw=(int)(h*ratio);}FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(Math.max(1,tw),Math.max(1,th),Gravity.CENTER);texture.setLayoutParams(p);player.getVLCVout().setWindowSize(Math.max(1,tw),Math.max(1,th));}

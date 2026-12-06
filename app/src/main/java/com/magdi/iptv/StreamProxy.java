@@ -20,7 +20,8 @@ final class StreamProxy {
   String prefix=ORIGIN+"/media/";if(local==null||!local.startsWith(prefix))throw new IllegalArgumentException();
   Target t=targets.get(local.substring(prefix.length()));
   if(t==null||t.lease!=lease||lease<=0)throw new IllegalArgumentException();
-  if(!URI.create(t.url).getPath().toLowerCase(Locale.ROOT).endsWith(".avi"))throw new IllegalArgumentException();
+  String path=URI.create(t.url).getPath().toLowerCase(Locale.ROOT);
+  if(!path.endsWith(".avi")&&!path.endsWith(".mkv"))throw new IllegalArgumentException();
   return t.url;
  }
  synchronized String register(String url){return register(url,0);}
