@@ -13,4 +13,10 @@ public class UpdateNoticeTest {
  @Test public void handoffIsExplicitAndOnlySelectsThisApp(){
   android.content.Intent i=UpdateNotice.autoIntent();assertEquals("com.magdi.auto",i.getComponent().getPackageName());assertEquals("iptv",i.getStringExtra("update_target"));assertNull(i.getData());
  }
+
+ @Test public void olderAutoAndMissingAutoRequireUpgradeFirst(){
+ assertTrue(UpdateNotice.needsAuto(0));assertTrue(UpdateNotice.needsAuto(42));
+ assertFalse(UpdateNotice.needsAuto(43));assertFalse(UpdateNotice.needsAuto(44));
+ assertEquals("auto",UpdateNotice.autoIntent(true).getStringExtra("update_target"));
+ }
 }

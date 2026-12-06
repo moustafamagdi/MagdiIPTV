@@ -1,0 +1,12 @@
+import fs from 'node:fs';import vm from 'node:vm';import assert from 'node:assert/strict';
+const source=fs.readFileSync(new URL('../app/src/main/assets/www/app.js',import.meta.url),'utf8');
+new vm.Script(source);
+const script=source.slice(source.indexOf("$('saved-accounts').onchange="),source.indexOf("$('forget').onclick="));
+const elements={'saved-accounts':{value:'first'},'form-status':{},'settings-dialog':{close(){this.closed=true}}};
+const calls=[];const ctx={account:{activeId:'second'},accountBusy:false,addingAccount:false,$:id=>elements[id]??(elements[id]={}),renderAccountForm(){calls.push('render')},changeAccount(...args){calls.push(args)},connectAccount(v){calls.push(['connect',v])}};
+vm.createContext(ctx);vm.runInContext(script,ctx);
+elements['saved-accounts'].onchange();assert.equal(calls[0][0],'switchAccount');assert.equal(calls[0][1].id,'first');assert.equal(calls[0][2],false);
+calls.length=0;ctx.accountBusy=true;elements['saved-accounts'].onchange();assert.equal(calls.length,0);
+ctx.accountBusy=false;ctx.account.activeId='first';elements['switch-account'].onclick();
+assert.equal(elements['settings-dialog'].closed,true);assert.equal(calls[1][0],'connect');assert.equal(calls[1][1],true);
+console.log('Account selection, busy guard and saved-account connection passed.');

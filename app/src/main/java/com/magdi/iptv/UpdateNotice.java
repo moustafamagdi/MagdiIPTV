@@ -19,6 +19,9 @@ final class UpdateNotice {
  private final Activity activity;private final LinearLayout row;private final Button action;
  private final ExecutorService worker=Executors.newSingleThreadExecutor();
  private boolean resumed,busy,closed;private long offered;
+ static final long MIN_AUTO_CODE=43;
+ static boolean needsAuto(long code){return code<MIN_AUTO_CODE;}
+ private boolean needsAuto(){try{return needsAuto(activity.getPackageManager().getPackageInfo("com.magdi.auto",0).getLongVersionCode());}catch(android.content.pm.PackageManager.NameNotFoundException e){return true;}}
  UpdateNotice(Activity a,LinearLayout parent){
   activity=a;row=new LinearLayout(a);row.setGravity(android.view.Gravity.CENTER_VERTICAL);row.setVisibility(View.GONE);
   int pad=(int)(8*a.getResources().getDisplayMetrics().density);row.setPadding(pad,pad,pad,pad);
@@ -46,16 +49,19 @@ final class UpdateNotice {
   }catch(Exception ignored){}
   final long result=code;
   activity.runOnUiThread(()->{busy=false;if(closed||!resumed||activity.isFinishing()||activity.isDestroyed())return;
-   offered=result;boolean show=result>installedCode()&&!(prefs().getLong("dismissed",0)==result&&System.currentTimeMillis()<prefs().getLong("until",0));
-   action.setText(ar()?"تحديث جديد متاح — تحديث عبر MM Auto":"Update available — Update via MM Auto");row.setVisibility(show?View.VISIBLE:View.GONE);
+   boolean autoFirst=needsAuto();offered=autoFirst?-MIN_AUTO_CODE:result;boolean show=(autoFirst||result>installedCode())&&!(prefs().getLong("dismissed",0)==offered&&System.currentTimeMillis()<prefs().getLong("until",0));
+   action.setText(autoFirst?(ar()?"حدّث MM Auto إلى 0.2.38 أو أحدث أولًا لتنزيل IPTV المناسب لموبايلك":"Update MM Auto to 0.2.38 or newer first for the smaller IPTV download"):(ar()?"تحديث IPTV — عبر MM Auto 0.2.38 أو أحدث":"Update IPTV — via MM Auto 0.2.38 or newer"));row.setVisibility(show?View.VISIBLE:View.GONE);
   });
  });}
  void pause(){resumed=false;row.setVisibility(View.GONE);}
  void close(){closed=true;worker.shutdownNow();}
- static Intent autoIntent(){return new Intent().setComponent(new ComponentName("com.magdi.auto","com.magdi.auto.MainActivity"))
-  .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("update_target",TARGET);}
+ static Intent autoIntent(){return autoIntent(false);} static Intent autoIntent(boolean autoFirst){return new Intent().setComponent(new ComponentName("com.magdi.auto","com.magdi.auto.MainActivity"))
+  .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("update_target",autoFirst?"auto":TARGET);}
  static void open(Activity a){
-  try{a.startActivity(autoIntent());}
+  try{
+   boolean autoFirst;try{autoFirst=needsAuto(a.getPackageManager().getPackageInfo("com.magdi.auto",0).getLongVersionCode());}catch(android.content.pm.PackageManager.NameNotFoundException e){autoFirst=true;}
+   a.startActivity(autoIntent(autoFirst));
+  }
   catch(ActivityNotFoundException|SecurityException missing){try{a.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(LANDING)));}catch(ActivityNotFoundException ignored){Toast.makeText(a,LANDING,Toast.LENGTH_LONG).show();}}
  }
  static long select(JSONArray releases,boolean preview)throws JSONException{
