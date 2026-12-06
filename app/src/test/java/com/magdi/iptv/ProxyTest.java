@@ -11,6 +11,15 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=32,application=android.app.Application.class)
 public class ProxyTest {
+ @Test public void nativeAviRequiresOpaqueTokenAndMatchingLease(){
+  StreamProxy p=new StreamProxy();String url="https://provider.example/movie/test-user/test-pass/7.AVI";
+  String token=p.register(url,12);assertEquals(url,p.aviTarget(token,12));
+  assertThrows(IllegalArgumentException.class,()->p.aviTarget(token,13));
+  assertThrows(IllegalArgumentException.class,()->p.aviTarget(url,12));
+  assertThrows(IllegalArgumentException.class,()->p.aviTarget(p.register("https://provider.example/movie/7.mp4",12),12));
+  assertThrows(IllegalArgumentException.class,()->p.aviTarget(p.register(url),0));
+  p.clear();assertThrows(IllegalArgumentException.class,()->p.aviTarget(token,12));
+ }
  @Test public void seekRangesRequireMatchingPartialResponses(){
   assertNull(StreamProxy.rangeFailure(206,"bytes=1000-","bytes 1000-1999/2000"));
   assertNull(StreamProxy.rangeFailure(206,"bytes=1000-1999","bytes 1000-1499/2000"));

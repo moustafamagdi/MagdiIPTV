@@ -148,11 +148,14 @@ function attach(url,ext,live,generation,resumeAt=null){if(Controller.isPhone())r
  activeMedia={url,ext,live,generation,resumeAt:saved,resumeApplied:false,...Controller.credentials()};
  pendingResume=!live&&Number.isFinite(saved)&&saved>5?saved:null;
  if(pendingResume!==null)coverResume();
- let failed=false;const onFailure=()=>{
+ let failed=false;const onFailure=(reason='buffer-timeout')=>{
   if(failed||generation!==playGeneration)return;failed=true;clearTimeout(bufferTimer);
-  if(pendingSeek){retrySeek(pendingSeek);return;}
+  if(pendingSeek){retrySeek(pendingSeek,reason);return;}
   if(playIntent&&live&&mode==='xtream'&&ext==='m3u8'&&$('format').value==='auto'&&attempt===0){message(t('tryTs'));play(current,'ts');return;}
   const media=activeMedia,wanted=playIntent;
+  playbackDiagnostic('playback-failed',reason);
+  emit('error',2);
+  const unsupported=ext==='avi'&&engineName==='native'&&(v.error?.code===4||reason==='not-supported');
   savePosition();
   const position=!live?(pendingResume??(current?positions[key(current)]:null)):null;
   destroyEngine();playIntent=wanted;
@@ -162,22 +165,23 @@ function attach(url,ext,live,generation,resumeAt=null){if(Controller.isPhone())r
     if(generation!==playGeneration||!playIntent||!current||!Controller.matches(media.epoch,media.request))return;
     recoveryPending=false;playbackFault=false;attach(url,ext,live,++playGeneration,position);
    },1500*streamRetries);
-  }else{playIntent=false;recoveryPending=false;setPlaybackPhase('error');message(t(current?.offline?'offlineCodec':'playError'));}
-  emit('error',2);
+  }else{playIntent=false;recoveryPending=false;setPlaybackPhase('error');message(t(unsupported?'aviUnsupported':current?.offline?'offlineCodec':'playError'));}
  };
 
  activeMedia.fail=onFailure;
- const onPlayRejected=e=>{if(generation!==playGeneration||e?.name==='AbortError')return;if(e?.name==='NotAllowedError'){cancelVideoRecovery();playIntent=false;setPlaybackPhase('paused');message(t('retry'));}else onFailure();};
- bufferTimer=setTimeout(()=>{if(!pendingSeek&&(v.readyState<2||recoveryPending||pendingResume!==null))onFailure();},30000);
- if(ext==='m3u8'&&window.Hls?.isSupported()){
-  engineName='hls';const hls=new Hls({enableWorker:false,maxBufferLength:25,backBufferLength:15,manifestLoadingMaxRetry:2,levelLoadingMaxRetry:2,fragLoadingMaxRetry:2});engine=hls;hls.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal)onFailure();});hls.on(Hls.Events.MANIFEST_PARSED,()=>{if(generation===playGeneration&&playIntent)v.play().catch(onPlayRejected);});hls.attachMedia(v);hls.loadSource(url);
+ const onPlayRejected=e=>{if(generation!==playGeneration||e?.name==='AbortError')return;if(e?.name==='NotAllowedError'){cancelVideoRecovery();playIntent=false;setPlaybackPhase('paused');message(t('retry'));}else onFailure(e?.name==='NotSupportedError'?'not-supported':'play-rejected');};
+ bufferTimer=setTimeout(()=>{if(!pendingSeek&&(v.readyState<2||recoveryPending||pendingResume!==null))onFailure('startup-timeout');},30000);
+ if(ext==='avi'&&!current?.offline&&window.AviPlayback){
+  engineName='native';engine=AviPlayback.start(url,Controller.credentials());if(playIntent)v.play().catch(onPlayRejected);
+ }else if(ext==='m3u8'&&window.Hls?.isSupported()){
+  engineName='hls';const hls=new Hls({enableWorker:false,maxBufferLength:25,backBufferLength:15,manifestLoadingMaxRetry:2,levelLoadingMaxRetry:2,fragLoadingMaxRetry:2});engine=hls;hls.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal)onFailure('hls-fatal');});hls.on(Hls.Events.MANIFEST_PARSED,()=>{if(generation===playGeneration&&playIntent)v.play().catch(onPlayRejected);});hls.attachMedia(v);hls.loadSource(url);
  }else if(ext==='ts'&&window.mpegts?.isSupported()){
   // Prefer continuity over minimum live latency: retain the adaptive IO buffer
   // and do not repeatedly seek to within 0.5 seconds of the live edge.
   // Keep the same policy for direct/offline TS without changing pause or seek intent.
-  engineName='ts';const ts=mpegts.createPlayer({type:'mpegts',isLive:live,url},{enableWorker:false,enableStashBuffer:true,liveBufferLatencyChasing:false,autoCleanupSourceBuffer:true});engine=ts;ts.on(mpegts.Events.ERROR,onFailure);ts.attachMediaElement(v);ts.load();if(playIntent)ts.play().catch(onPlayRejected);
+  engineName='ts';const ts=mpegts.createPlayer({type:'mpegts',isLive:live,url},{enableWorker:false,enableStashBuffer:true,liveBufferLatencyChasing:false,autoCleanupSourceBuffer:true});engine=ts;ts.on(mpegts.Events.ERROR,()=>onFailure('ts-fatal'));ts.attachMediaElement(v);ts.load();if(playIntent)ts.play().catch(onPlayRejected);
  }else {engineName='native';v.src=url;if(playIntent)v.play().catch(onPlayRejected);else v.load();}
- v.onerror=()=>{if(v.error)onFailure();};
+ v.onerror=()=>{if(v.error)onFailure('media-error');};
 }
 
 
@@ -197,14 +201,15 @@ function cancelSeek(){clearTimeout(seekTimer);pendingSeek=null;}
 function canSeek(){return !Controller.isPhone()&&!!current&&current.type!=='live'&&!!activeMedia&&!playbackFault&&v.readyState>0&&Number.isFinite(v.duration)&&v.duration>0&&v.seekable.length>0;}
 function updateSeekControls(){updateLiveControl();const enabled=canSeek();for(const id of ['seek','seek-back','seek-forward']){$(id).disabled=!enabled;$(id).hidden=!current||current.type==='live'||Controller.isPhone();}}
 function seekValid(op){return pendingSeek===op&&activeMedia&&op.generation===playGeneration&&Controller.matches(op.epoch,op.request);}
-function failSeek(){if(!pendingSeek)return;const origin=pendingSeek.origin;++playGeneration;destroyEngine();seekIssue=origin==='saved'?'resumeError':'seekError';setPlaybackPhase('error');message(t(seekIssue));emit('seek-failed',origin==='saved'?1:0);}
+function failSeek(reason='seek-assignment'){if(!pendingSeek)return;const origin=pendingSeek.origin;playbackDiagnostic('seek-failed',reason,pendingSeek);emit('seek-failed',origin==='saved'?1:0);++playGeneration;destroyEngine();seekIssue=origin==='saved'?'resumeError':'seekError';setPlaybackPhase('error');message(t(seekIssue));}
 // A range request can spend 15s connecting and 25s awaiting data. Do not
 // tear it down at 18s and overlap it with a second provider connection.
 const SEEK_ATTEMPT_MS=45000;
-function retrySeek(op){
- if(!seekValid(op))return;if(op.reloaded){failSeek();return;}
- const media=activeMedia,generation=++playGeneration;destroyEngine();op.generation=generation;op.reloaded=true;pendingSeek=op;playIntent=op.wasPlaying;playbackFault=false;
- setPlaybackPhase('seeking');message(t('seekingVideo'));emit('seek-retry');attach(media.url,media.ext,false,generation,op.target);armSeek(op);
+function retrySeek(op,reason='seek-timeout'){
+ if(!seekValid(op))return;if(op.reloaded){failSeek(reason);return;}
+ playbackDiagnostic('seek-retry',reason,op);emit('seek-retry');
+ const media=activeMedia,generation=++playGeneration;destroyEngine();op.probe=null;op.generation=generation;op.reloaded=true;pendingSeek=op;playIntent=op.wasPlaying;playbackFault=false;
+ setPlaybackPhase('seeking');message(t('seekingVideo'));attach(media.url,media.ext,false,generation,op.target);armSeek(op);
 }
 function armSeek(op){clearTimeout(seekTimer);seekTimer=setTimeout(()=>retrySeek(op),SEEK_ATTEMPT_MS);}
 function trackSeek(target,wasPlaying,origin='native'){cancelVideoRecovery();cancelSeek();pendingResume=null;videoHealth.reset();seekIssue='';const op={target,wasPlaying,origin,generation:playGeneration,...Controller.credentials(),reloaded:false};pendingSeek=op;setPlaybackPhase('seeking');message(t('seekingVideo'));emit('seek-start',origin==='saved'?1:origin==='manual'?2:0);armSeek(op);return op;}
@@ -217,10 +222,19 @@ function seekTo(target){
  const wanted=pendingSeek?.wasPlaying??(!v.paused&&!v.ended);trackSeek(target,wanted,'manual');try{v.currentTime=target;}catch{failSeek();return false;}return true;
 }
 function seekBy(seconds){if(Controller.isPhone())return Controller.command('seekBy',{seconds});return seekTo((pendingSeek?.target??v.currentTime)+seconds);}
-function finishSeek(){const op=pendingSeek;if(!op||!seekValid(op)||v.seeking||v.readyState<2||Math.abs(v.currentTime-op.target)>2)return;cancelSeek();uncoverResume();clearTimeout(bufferTimer);seekIssue='';message('');setPlaybackPhase(v.paused?'paused':v.ended?'ended':'playing');savePosition();emit('seek-complete');}
+function seekHasProgress(op,video){
+ const time=video.currentTime;
+ if(video.seeking||video.readyState<2||!Number.isFinite(time)||Math.abs(time-op.target)>(video.__aviPlayback===true?5:2)){op.probe=null;return false;}
+ if(!op.wasPlaying||video.ended)return true;
+ if(video.paused||video.readyState<3)return false;
+ const quality=video.getVideoPlaybackQuality?.(),frames=quality?quality.totalVideoFrames-quality.droppedVideoFrames:null;
+ if(!op.probe||time<op.probe.time||(frames!==null&&op.probe.frames!==null&&frames<op.probe.frames)){op.probe={time,frames};return false;}
+ return time-op.probe.time>=.08&&(!carHostVisible||!video.videoWidth||frames===null||(op.probe.frames!==null&&frames>op.probe.frames));
+}
+function finishSeek(){const op=pendingSeek;if(!op||!seekValid(op)||!seekHasProgress(op,v))return;playbackDiagnostic('seek-complete','ok',op);cancelSeek();uncoverResume();clearTimeout(bufferTimer);seekIssue='';message('');setPlaybackPhase(v.paused?'paused':v.ended?'ended':'playing');savePosition();emit('seek-complete');}
 v.addEventListener('seeking',()=>{if(!recoveryPending&&current?.type!=='live'&&activeMedia&&Number.isFinite(v.currentTime)&&(!pendingSeek||Math.abs(v.currentTime-pendingSeek.target)>2))trackSeek(v.currentTime,pendingSeek?.wasPlaying??(!v.paused&&!v.ended));});
 for(const event of ['seeked','canplay','playing','timeupdate'])v.addEventListener(event,finishSeek);
-v.addEventListener('pause',()=>{if(pendingSeek&&v.paused)pendingSeek.wasPlaying=false;});
+v.addEventListener('pause',()=>{if(pendingSeek&&v.paused){pendingSeek.wasPlaying=false;finishSeek();}});
 
 function cancelVideoRecovery(){if(recoveryPending){recoveryPending=false;clearTimeout(bufferTimer);message('');emit('video-recovery-cancelled',automaticRecoveries);}videoHealth.reset();}
 function recoverFrozenVideo(position){
@@ -245,6 +259,9 @@ function sampleVideoHealth(now=performance.now()){
 for(const event of ['seeking','pause','ended'])v.addEventListener(event,()=>{videoHealth.reset();if(recoveryPending&&((event==='pause'&&v.paused)||(event==='ended'&&v.ended))){cancelVideoRecovery();playIntent=false;}});
 setInterval(sampleVideoHealth,2000);
 
+function playbackDiagnostic(state,reason,op){
+ try{Android.event('playback-diagnostic',JSON.stringify({state,reason,container:activeMedia?.ext,content:current?.type,engine:engineName,request:activeMedia?.request,attempt:op?.reloaded?2:1,ready:v.readyState,frames:v.getVideoPlaybackQuality?.().totalVideoFrames||0,mediaCode:v.error?.code||0,origin:op?.origin||'none'}));}catch{}
+}
 function emit(kind,code=0){try{Android.event(kind,JSON.stringify({time:Math.floor(v.currentTime||0),ready:v.readyState,frames:v.getVideoPlaybackQuality?.().totalVideoFrames||0,engine:engineName,code}));}catch{}}
 function savePosition(){if(Controller.isPhone()||recoveryPending||pendingSeek||pendingResume!==null||playbackFault)return;if(!activeMedia||activeMedia.generation!==playGeneration||v.seeking||!current||current.type==='live'||v.readyState<2||!Number.isFinite(v.currentTime)||v.currentTime<5)return;positions[key(current)]=v.ended||(Number.isFinite(v.duration)&&v.duration-v.currentTime<15)?0:v.currentTime;const keys=Object.keys(positions);if(keys.length>300)delete positions[keys[0]];persist();}
 function stop(){savePosition();playbackFault=false;++playGeneration;destroyEngine();message('');$('player-placeholder').hidden=false;$('video-controls').hidden=true;$('epg').hidden=true;$('now-title').textContent=t('noSelection');$('now-meta').textContent='';current=null;clearTimeout(feedbackTimer);$('selection-feedback').hidden=true;setPlaybackPhase('idle');updateStar();full(false);}
@@ -266,7 +283,7 @@ function skip(delta){if(Controller.isPhone())return Controller.command(delta>0?'
 async function loadEpg(item,generation){try{const data=await api('epg',{stream_id:item.id,limit:'2'});if(generation!==playGeneration)return;const entries=data.epg_listings;if(!Array.isArray(entries)||!entries.length)return;$('epg').replaceChildren();for(const e of entries){const p=document.createElement('p');let title=e.title||'';try{title=new TextDecoder().decode(Uint8Array.from(atob(title),c=>c.charCodeAt(0)));}catch{}p.textContent=title;$('epg').append(p);}$('epg').hidden=false;}catch{}}
 v.addEventListener('playing',()=>{if(Controller.isPhone()){v.pause();v.removeAttribute('src');return;}if(current&&!v.paused&&!v.error)setPlaybackPhase(pendingSeek?'seeking':recoveryPending?'recovering':'playing');if(!recoveryPending&&!pendingSeek&&pendingResume===null){clearTimeout(bufferTimer);message('');}$('play-pause').textContent='Ⅱ';emit('playing');});
 v.addEventListener('pause',()=>{if(current&&v.paused&&!v.ended&&!v.error&&['playing','recovering'].includes(playbackPhase))setPlaybackPhase('paused');$('play-pause').textContent='▶';emit('pause');});v.addEventListener('play',()=>{if(activeMedia&&!v.paused){playIntent=true;if(pendingSeek)pendingSeek.wasPlaying=true;}emit('play');});
-v.addEventListener('waiting',()=>{if(activeMedia&&playIntent&&!pendingSeek&&!recoveryPending&&!playbackFault){const media=activeMedia;clearTimeout(bufferTimer);bufferTimer=setTimeout(()=>{if(activeMedia===media&&playIntent&&!v.paused&&v.readyState<3)media.fail();},30000);}if(current&&playbackPhase!=='error'){setPlaybackPhase(pendingSeek?'seeking':recoveryPending?'recovering':'loading');message(t(pendingSeek?'seekingVideo':recoveryPending?'recoveringVideo':'buffering'));}emit('waiting');});v.addEventListener('ended',()=>{if(current)setPlaybackPhase('ended');savePosition();emit('ended');});
+v.addEventListener('waiting',()=>{if(activeMedia&&playIntent&&!pendingSeek&&!recoveryPending&&!playbackFault){const media=activeMedia;clearTimeout(bufferTimer);bufferTimer=setTimeout(()=>{if(activeMedia===media&&playIntent&&!v.paused&&v.readyState<3)media.fail('buffer-timeout');},30000);}if(current&&playbackPhase!=='error'){setPlaybackPhase(pendingSeek?'seeking':recoveryPending?'recovering':'loading');message(t(pendingSeek?'seekingVideo':recoveryPending?'recoveringVideo':'buffering'));}emit('waiting');});v.addEventListener('ended',()=>{if(current)setPlaybackPhase('ended');savePosition();emit('ended');});
 function prepareResume(){
  const media=activeMedia;
  if(!media||media.generation!==playGeneration||!current||current.type==='live'||v.readyState<1)return;

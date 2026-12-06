@@ -3,10 +3,11 @@ import org.json.*;
 import java.util.regex.*;
 /** Closed vocabulary: unknown log messages and all free text are dropped. */
 final class SupportPolicy {
- static final String MEDIA="play|pause|waiting|playing|error|ended|telemetry|fullscreen|video-frozen|video-recovery-start|video-recovery-failed|video-recovery-complete|seek-start|seek-retry|seek-failed|seek-complete";
+ static final String MEDIA="play|pause|waiting|playing|error|ended|telemetry|fullscreen|video-frozen|video-recovery-start|video-recovered|video-recovery-failed|video-recovery-exhausted|video-recovery-complete|seek-start|seek-retry|seek-failed|seek-complete";
  static JSONObject event(String s,long at){try{
+  JSONObject detail=VodSupportPolicy.event(s,at);if(detail!=null)return detail;
   JSONObject o=new JSONObject().put("at",at);Matcher m=Pattern.compile("^(car|phone) media=("+MEDIA+") time=(\\d+) ready=(\\d+) frames=(\\d+) engine=(native|hls|ts|unknown) code=(-?\\d+)$").matcher(s);
-  if(m.matches())return o.put("kind","media").put("state",m.group(2)).put("time",bounded(m.group(3))).put("ready",bounded(m.group(4))).put("frames",bounded(m.group(5))).put("code",bounded(m.group(7))).put("source",m.group(1)).put("engine",m.group(6));
+  if(m.matches())return o.put("kind","media").put("state",mediaState(m.group(2))).put("time",bounded(m.group(3))).put("ready",bounded(m.group(4))).put("frames",bounded(m.group(5))).put("code",bounded(m.group(7))).put("source",m.group(1)).put("engine",m.group(6));
   m=Pattern.compile("^Range response id=([0-9]{1,16}) status=([1-5][0-9]{2}) headers-ms=([0-9]{1,12})$").matcher(s);
   if(m.matches())return o.put("kind","seek-http").put("requestId",Long.parseLong(m.group(1))).put("code",Integer.parseInt(m.group(2))).put("elapsedMs",Long.parseLong(m.group(3)));
   if(s.startsWith("Playback source=car ")){int start=s.indexOf('{');if(start<0)return null;JSONObject j=new JSONObject(s.substring(start));o.put("kind","media").put("state",j.optBoolean("playing")?"playing":"pause");for(String k:new String[]{"time","ready","sampleDelayMs","callbackMs","appJavaHeapMiB"})if(j.has(k))o.put(k,bounded(j.optString(k)));for(String k:new String[]{"muted","resumeWanted","fullscreen"})if(j.opt(k) instanceof Boolean)o.put(k,j.getBoolean(k));Matcher visibility=Pattern.compile(" visible=(true|false) ").matcher(s.substring(0,start));if(visibility.find())o.put("visible",Boolean.parseBoolean(visibility.group(1)));JSONObject p=j.optJSONObject("performance");if(p!=null){o.put("frames",bounded(p.optString("totalFrames")));o.put("dropped",bounded(p.optString("droppedFrames")));for(String k:new String[]{"waiting","stalled","loads"})if(p.has(k))o.put(k,bounded(p.optString(k)));}return o;}
@@ -38,6 +39,26 @@ final class SupportPolicy {
   if(s.equals("Support crash observed"))return o.put("kind","crash");
   return null;
  }catch(Exception e){return null;}}
+ private static String mediaState(String state){
+  if("video-recovered".equals(state))return "video-recovery-complete";
+  if("video-recovery-exhausted".equals(state))return "video-recovery-failed";
+  return state;
+ }
+ static String localPlaybackDetail(JSONObject j){
+  String state=j.optString("state"),reason=j.optString("reason");
+  if(!state.matches("seek-failed|seek-retry|seek-complete|playback-failed")||!reason.matches("ok|seek-assignment|seek-timeout|buffer-timeout|startup-timeout|not-supported|play-rejected|hls-fatal|ts-fatal|media-error"))return null;
+  String container=j.optString("container").toLowerCase(java.util.Locale.ROOT),content=j.optString("content"),engine=j.optString("engine"),origin=j.optString("origin");
+  return "Playback detail state="+state+" reason="+reason+
+   " content="+(content.matches("live|vod|episode")?content:"unknown")+
+   " container="+(container.matches("mp4|m4v|mkv|avi|webm|ts|m3u8|mov|mpg|mpeg|wmv|flv")?container:"unknown")+
+   " engine="+(engine.matches("native|hls|ts")?engine:"unknown")+
+   " origin="+(origin.matches("manual|saved|native")?origin:"none")+
+   " attempt="+Math.max(1,Math.min(2,j.optInt("attempt")))+
+   " lease="+Math.max(0,Math.min(1000000000000L,j.optLong("request")))+
+   " ready="+Math.max(0,Math.min(4,j.optInt("ready")))+
+   " frames="+Math.max(0,Math.min(1000000000L,j.optLong("frames")))+
+   " media-code="+Math.max(0,Math.min(4,j.optInt("mediaCode")));
+ }
  static long bounded(String s){try{return Math.max(-10000,Math.min(1000000000000L,Long.parseLong(s)));}catch(Exception e){return 0;}}
  private SupportPolicy(){}
 }
