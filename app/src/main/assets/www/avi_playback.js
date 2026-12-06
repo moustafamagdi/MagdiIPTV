@@ -1,5 +1,5 @@
 'use strict';
-// AVI-only adapter: keep the existing history/controller state machine and DOM events.
+// Native AVI/MKV adapter: keep the existing history/controller state machine and DOM events.
 window.AviPlayback=(()=>{
  const video=document.querySelector('video'),original={},descriptors={};
  let active=false,token=0,serial=0,credentials=null,state={},source='',layoutTimer=0;
@@ -18,7 +18,7 @@ window.AviPlayback=(()=>{
  video.getAttribute=name=>active&&name==='src'?source:original.getAttribute(name);
  video.removeAttribute=name=>{if(active&&name==='src')stop();return original.removeAttribute(name);};
  video.getVideoPlaybackQuality=()=>active?{totalVideoFrames:state.frames+state.dropped,droppedVideoFrames:state.dropped}:original.getVideoPlaybackQuality?.();
- function layout(){if(!active)return;const box=document.getElementById('player-box'),r=box.getBoundingClientRect(),fit=window.MMVideoFit?.state();send('layout',{x:r.x,y:r.y,width:r.width,height:r.height,viewport:innerWidth,hidden:!!document.querySelector('dialog[open]'),covered:video.classList.contains('resume-pending'),full:!!fit?.fullscreen,fill:!!fit?.fill,ar:document.documentElement.lang==='ar'});}
+ function layout(){if(!active)return;const box=document.getElementById('player-box'),r=box.getBoundingClientRect(),fit=window.MMVideoFit?.state();send('layout',{x:r.x,y:r.y,width:r.width,height:r.height,viewport:innerWidth,hidden:!!document.querySelector('dialog[open]'),covered:video.classList.contains('resume-pending'),restart:!document.getElementById('restart-start').hidden,full:!!fit?.fullscreen,fill:!!fit?.fill,ar:document.documentElement.lang==='ar'});}
  function stop(){if(!active)return;send('stop');active=false;credentials=null;source='';clearInterval(layoutTimer);++serial;}
  function start(url,lease){stop();original.pause();original.removeAttribute('src');original.load();state=defaults();state.muted=descriptors.muted.get.call(video);source=url;credentials={...lease};token=++serial;active=true;send('start',{url,muted:state.muted});layout();layoutTimer=setInterval(layout,250);return {destroy:stop};}
  function receive(id,next,event){if(!active||id!==token||!window.Controller?.matches(credentials.epoch,credentials.request))return;const previous=state;state={...defaults(),...next};if(!previous.duration&&state.duration)fire('loadedmetadata');if(!previous.ready&&state.ready)fire('canplay');if(previous.paused&&!state.paused)fire('play');if(!state.paused&&state.ready>=3&&(previous.paused||previous.ready<3))fire('playing');if(!previous.paused&&state.paused&&event!=='waiting')fire('pause');if(event)fire(event);}

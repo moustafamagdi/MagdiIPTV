@@ -19,7 +19,7 @@ window.Controller=(()=>{
   $('controller-fit').textContent=t(p.fill?'fullPicture':'fillScreen');$('controller-fit').title=t('fillHint');$('controller-fit').setAttribute('aria-label',t('fillHint'));
   const seekable=!!(usable&&p.seekable);$('controller-seek').hidden=!seekable;$('controller-seek').disabled=!seekable;for(const id of ['controller-back','controller-forward']){$(id).disabled=!seekable;$(id).hidden=p.item?.type==='live';}
   if(seekable&&!seekDragging)$('controller-seek').value=String((p.time||0)/p.duration*100);
-  $('controller-restart').hidden=!(p.item&&p.item.type!=='live'&&p.phase==='error');$('controller-restart').disabled=!last.connected;
+  $('controller-restart').hidden=!(p.item&&p.item.type!=='live'&&['loading','buffering','seeking','recovering','error'].includes(p.phase));$('controller-restart').disabled=!last.connected;
   const isLive=p.item?.type==='live',atLive=isLive&&usable&&!!p.atLive;const liveButton=$('controller-go-live'),badge=$('controller-live-badge');liveButton.hidden=!isLive||atLive;liveButton.disabled=!usable||!p.goLive;liveButton.textContent=t('goLive');badge.parentElement.hidden=!isLive;badge.hidden=!atLive;badge.textContent=t('atLive');$('controller-time').hidden=!hasItem||isLive;
   $('controller-time').textContent=!p.item?'':p.item.type==='live'?'':clock(p.time||0)+' / '+clock(p.duration);
   current=last.connected&&p.source===source?p.item||null:null;if(current){$('selection-title').textContent=current.name;if(playbackPhase!==(p.phase||'idle'))setPlaybackPhase(p.phase||'idle');else updateCards();}else {$('selection-feedback').hidden=true;setPlaybackPhase('idle');}

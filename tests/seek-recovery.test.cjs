@@ -4,6 +4,18 @@ function setup(){let timer,attempts=0,failures=0;const op={generation:1,epoch:1,
 test('slow range response gets 45s, one retry, then stops',()=>{const s=setup();s.c.armSeek(s.op);assert.equal(s.timer().ms,45000);s.timer().fn();assert.equal(s.attempts(),1);assert.equal(s.c.playIntent,false);s.timer().fn();assert.equal(s.failures(),1);assert.equal(s.attempts(),1);});
 test('network failure can retry before deadline and stale timer cannot restart selection',()=>{const s=setup();s.c.retrySeek(s.op);assert.equal(s.attempts(),1);s.c.playGeneration++;s.timer().fn();assert.equal(s.attempts(),1);assert.equal(s.failures(),0);});
 test('disconnected controller cannot retry',()=>{const s=setup();s.c.Controller.matches=()=>false;s.c.retrySeek(s.op);assert.equal(s.attempts(),0);});
+test('repeated metadata assigns a saved seek only once per attachment; retry remains bounded',()=>{
+ const s=setup();let assignments=0;s.c.v={set currentTime(value){assignments++;assert.equal(value,511);}};
+ for(let i=0;i<20;i++)s.c.applySeek(s.op);
+ assert.equal(assignments,1);s.c.retrySeek(s.op);
+ for(let i=0;i<20;i++)s.c.applySeek(s.op);
+ assert.equal(assignments,2);assert.equal(s.op.reloaded,true);
+ s.timer().fn();assert.equal(s.failures(),1);assert.equal(s.attempts(),1);
+});
+test('obsolete metadata cannot seek after restart or selection change',()=>{
+ const s=setup();s.c.v={set currentTime(value){throw Error('stale seek');}};
+ s.c.pendingSeek=null;s.c.applySeek(s.op);assert.equal(s.attempts(),0);
+});
 const seekContext=vm.createContext({carHostVisible:true});
 vm.runInContext(source.slice(source.indexOf('function seekHasProgress'),source.indexOf('function finishSeek')),seekContext);
 function sample(time,frames,options={}){return {currentTime:time,seeking:false,paused:false,ended:false,readyState:4,videoWidth:640,getVideoPlaybackQuality:()=>({totalVideoFrames:frames,droppedVideoFrames:0}),...options};}
