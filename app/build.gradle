@@ -4,7 +4,7 @@ android {
  namespace 'com.magdi.iptv'
  compileSdk 36
  buildToolsVersion '36.0.0'
- defaultConfig { applicationId 'com.magdi.iptv'; minSdk 30; targetSdk 36; versionCode 79; versionName "0.1.70-preview" }
+ defaultConfig { applicationId 'com.magdi.iptv'; minSdk 30; targetSdk 36; versionCode 80; versionName "0.1.70" }
  splits {
   abi {
    enable project.hasProperty('releaseAbis')
