@@ -35,13 +35,13 @@ function renderAccountForm(){
  if(!picker.options.length)picker.add(new Option(t('noSavedAccounts'),''));
  const fields=addingAccount?{}:account;
  $('account-name').value=fields.label||'';$('host').value=fields.host||'';$('username').value=fields.username||'';
- $('password').value='';$('password').placeholder=fields.hasPassword?'••••••••':'';
+ $('password').value='';$('password').placeholder=fields.hasPassword?'••••••••':'';$('password-saved').hidden=!fields.hasPassword;
  $('playlist').value=fields.playlist||'';$('source-mode').value=fields.mode||'xtream';
  $('forget').disabled=addingAccount||!account.configured;
  updateAccountSwitch();sourceMode();
 }
 function updateAccountSwitch(){
- $('switch-account').disabled=accountBusy||!$('saved-accounts').value||(!addingAccount&&$('saved-accounts').value===account.activeId);
+ $('switch-account').disabled=accountBusy||!$('saved-accounts').value;
  EmbeddedSelects.refresh();
 }
 async function openSettings(){
@@ -59,7 +59,7 @@ function clearSubscriptionView(){
 }
 async function changeAccount(method,args,connect=false){
  if(accountBusy)return;
- accountBusy=true;
+ accountBusy=true;$('saved-accounts').disabled=true;
  const submit=document.querySelector('#account-form button[type=submit]');
  for(const button of [submit,$('save-only'),$('add-account'),$('forget'),$('switch-account')])button.disabled=true;
  try{
@@ -68,7 +68,7 @@ async function changeAccount(method,args,connect=false){
   if(connect&&account.configured){$('settings-dialog').close();await connectAccount(true);}
  }catch(e){$('form-status').textContent=errorText(e);}
  finally{
-  accountBusy=false;submit.disabled=false;$('save-only').disabled=false;$('add-account').disabled=false;
+  accountBusy=false;$('saved-accounts').disabled=false;submit.disabled=false;$('save-only').disabled=false;$('add-account').disabled=false;
   $('forget').disabled=addingAccount||!account.configured;updateAccountSwitch();
  }
 }
@@ -88,7 +88,7 @@ async function connectAccount(offerHttp=false){$('tabs').hidden=false;if(!accoun
   info=await api('connect',{...args,retryHttp:true});
  }
  if(connection!==connectionGeneration)return;stop();publicSource='';source=info.source;mode=info.mode;favorites=readStore(source+':favorites',[]);recent=readStore(source+':recent',[]);positions=readStore(source+':positions',{});cache.clear();if(mode==='m3u'){playlistItems=await LibraryRefresh.read('playlist',()=>api('playlist').then(LibraryRefresh.playlist));if(connection!==connectionGeneration)return;}
- void api('rememberAccount',args).catch(()=>{});
+ await api('rememberAccount',args).catch(()=>{});const refreshed=await api('config');if(connection!==connectionGeneration)return;account=refreshed;
  ++loadGeneration;updateSourceLabel();$('welcome').hidden=true;$('workspace').hidden=false;document.querySelectorAll('[data-tab=vod],[data-tab=series]').forEach(e=>e.hidden=mode==='m3u');await changeTab('live');
  }catch(e){if(connection===connectionGeneration){$('welcome-state').textContent=t('offline');notice(errorText(e));}}finally{if(connection===connectionGeneration)connectionBusy(false);}}
 function connectionBusy(value){for(const id of ['connect','configure','settings','public-open','public-switch','subscription-switch','change-subscription','public-load','refresh'])busy($(id),value);$('public-preset').disabled=value;EmbeddedSelects.refresh();}
@@ -309,12 +309,17 @@ $('restart-start').onclick=restartFromBeginning;$('play-pause').onclick=()=>v.pa
 $('public-open').onclick=openPublic;$('public-switch').onclick=openPublic;$('public-close').onclick=cancelPublic;$('public-load').onclick=connectPublic;$('subscription-switch').onclick=connectAccount;
 $('settings').onclick=()=>openSettings().catch(e=>notice(errorText(e)));$('configure').onclick=$('settings').onclick;$('connect').onclick=()=>connectAccount(true);$('change-subscription').onclick=$('settings').onclick;$('close-settings').onclick=()=>$('settings-dialog').close();$('account-form').onsubmit=e=>{e.preventDefault();save(true);};$('save-only').onclick=()=>save(false);$('source-mode').onchange=sourceMode;
 $('background').onchange=()=>api('background',{enabled:$('background').checked}).catch(e=>notice(errorText(e)));$('setup-auto').onclick=()=>api('setup',{language});$('log-sessions').onclick=()=>api('logSessions',{language});
-$('saved-accounts').onchange=updateAccountSwitch;
+$('saved-accounts').onchange=()=>{
+ const id=$('saved-accounts').value;
+ if(accountBusy||!id)return;
+ if(id===account.activeId){addingAccount=false;renderAccountForm();return;}
+ void changeAccount('switchAccount',{id},false);
+};
 $('add-account').onclick=()=>{if(accountBusy)return;addingAccount=true;renderAccountForm();$('form-status').textContent=t('addingAccount');};
 $('switch-account').onclick=()=>{
  const id=$('saved-accounts').value;
  if(!id)return;
- if(id===account.activeId){addingAccount=false;renderAccountForm();$('form-status').textContent='';return;}
+ if(id===account.activeId){addingAccount=false;renderAccountForm();$('form-status').textContent='';$('settings-dialog').close();void connectAccount(true);return;}
  void changeAccount('switchAccount',{id},true);
 };
 $('forget').onclick=()=>{if(!accountBusy&&!addingAccount&&account.configured&&confirm(t('confirmForget')))void changeAccount('forget',{activeId:account.activeId});};

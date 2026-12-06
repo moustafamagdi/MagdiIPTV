@@ -54,4 +54,17 @@ public class AccountProfilesTest {
   assertTrue(book.restore());
   assertEquals(second,book.activeId());
  }
+
+ @Test public void twoXtreamPasswordsSurviveRepeatedSwitchAndRestart() throws Exception {
+ AccountProfiles book=new AccountProfiles(new JSONObject().put("mode","xtream").put("host","https://one.invalid").put("username","one").put("password","first-synthetic"));
+ String first=book.activeId();
+ book.save(first,true,new JSONObject().put("mode","xtream").put("host","https://two.invalid").put("username","two").put("password","second-synthetic"));
+ String second=book.activeId();
+ for(int i=0;i<4;i++){
+ book.select(first);assertEquals("first-synthetic",book.current().getString("password"));
+ book.remember(first);book=new AccountProfiles(new JSONObject(book.encoded().toString()));
+ assertEquals(first,book.activeId());assertFalse(book.restore());
+ book.select(second);assertEquals("second-synthetic",book.current().getString("password"));
+ }
+ }
 }
