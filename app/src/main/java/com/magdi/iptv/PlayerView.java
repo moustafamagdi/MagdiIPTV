@@ -230,6 +230,10 @@ public final class PlayerView extends FrameLayout {
  boolean isCarView(){return !phone;}
  private void schedulePicture(){if(!active||closed||covered)return;timer.removeCallbacks(repaint);timer.post(repaint);timer.postDelayed(repaint,250);timer.postDelayed(repaint,900);}
  private void refreshPicture(){if(closed||!active||covered||!isAttachedToWindow()||!isShown())return;web.onResume();web.requestLayout();web.postInvalidateOnAnimation();if(fullscreen!=null)fullscreen.postInvalidateOnAnimation();web.evaluateJavascript("window.dispatchEvent(new Event('resize'))",null);web.postVisualStateCallback(android.os.SystemClock.uptimeMillis(),new WebView.VisualStateCallback(){public void onComplete(long id){if(!closed&&active&&!covered)web.postInvalidateOnAnimation();}});}
+ void doubleSeek(int seconds){
+  if(videoHostVisible()&&documentReady&&CarPlaybackSession.connected())
+   web.evaluateJavascript("window.app&&window.app.doubleSeek("+seconds+")",null);
+ }
  boolean videoHostVisible(){return !phone&&!closed&&active&&!covered&&getWindowVisibility()==VISIBLE;}
  private void publishHostVisibility(){if(web!=null&&!closed)web.evaluateJavascript("window.app&&window.app.setHostVisible("+videoHostVisible()+")",null);}
  @Override protected void onWindowVisibilityChanged(int visibility){super.onWindowVisibilityChanged(visibility);publishHostVisibility();if(!phone)CarUiDiagnostics.event(visibility==VISIBLE?"window-visible":"window-hidden");}

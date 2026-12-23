@@ -54,7 +54,14 @@ final class Portal {
   if("downloads".equals(method))return new OfflineLibrary(context).list();
   if("downloadaction".equals(method))return new OfflineLibrary(context).action(args.getString("token"),args.getString("action"));
   if("downloadsettings".equals(method)){context.getSharedPreferences("iptv",0).edit().putBoolean("offlineMetered",args.getBoolean("metered")).apply();return true;}
-  if("playprefs".equals(method)){if(args.has("fullscreen"))context.getSharedPreferences("iptv",0).edit().putBoolean("startFullscreen",args.getBoolean("fullscreen")).apply();return new JSONObject().put("fullscreen",context.getSharedPreferences("iptv",0).getBoolean("startFullscreen",true));}
+  if("playprefs".equals(method)){
+   android.content.SharedPreferences p=context.getSharedPreferences("iptv",0);
+   android.content.SharedPreferences.Editor change=p.edit();
+   for(String key:new String[]{"nextEpisode","rememberScreen"})
+    if(args.has(key))change.putBoolean(key,args.getBoolean(key));
+   if(args.has("qualityCap"))change.putInt("qualityCap",Math.max(0,args.getInt("qualityCap")));
+   change.apply();
+   if(args.has("fullscreen"))context.getSharedPreferences("iptv",0).edit().putBoolean("startFullscreen",args.getBoolean("fullscreen")).apply();return new JSONObject().put("nextEpisode",p.getBoolean("nextEpisode",false)).put("rememberScreen",p.getBoolean("rememberScreen",false)).put("qualityCap",p.getInt("qualityCap",0)).put("fullscreen",context.getSharedPreferences("iptv",0).getBoolean("startFullscreen",true));}
   if("offlineplay".equals(method))return new OfflineLibrary(context).play(args.getString("id"));
   if("publicplaylist".equals(method))return publicLists.load(args.getString("preset"));
   if("publicplay".equals(method)){

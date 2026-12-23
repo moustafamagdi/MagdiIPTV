@@ -38,7 +38,7 @@ window.Controller=(()=>{
    poll();return true;
   }catch{if(own===intent)notice(t('carCommandFailed'));return false;}
  }
- function select(item){const context={source,publicSource,tab,category:$('category').value,search:$('search').value,format:$('format').value};if(item.type==='episode')context.episodes=(seriesData?.[$('season').value]||[]).map(e=>({id:String(e.id),type:'episode',name:String(e.title||seriesName),ext:e.container_extension||'mp4'}));return command('select',{item,context});}
+ function select(item){const context={source,publicSource,tab,category:$('category').value,search:$('search').value,format:$('format').value};if(item.type==='episode')context.episodes=(seriesData?.[$('season').value]||[]).map(e=>({id:String(e.id),type:'episode',name:String(e.title||seriesName),series:item.series,season:item.season,ext:e.container_extension||'mp4'}));return command('select',{item,context});}
  function cancelPending(){++version;++beginVersion;pendingItem=null;++connectionGeneration;++loadGeneration;connectionBusy(false);}
  function connection(next,nextRequest){if(phone||epoch===next)return;epoch=next;request=nextRequest;sequence=0;bound=!!next;cancelPending();stop();publish();}
  const credentials=()=>({epoch,request});

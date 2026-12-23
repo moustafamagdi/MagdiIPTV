@@ -51,6 +51,13 @@ public final class MediaCardService extends MediaBrowserServiceCompat {
    public void onStop(){transport("stop");}
    public void onSkipToNext(){transport("next");}
    public void onSkipToPrevious(){transport("previous");}
+   public void onFastForward(){step(10);}
+   public void onRewind(){step(-10);}
+   private void step(int seconds){
+    State state=observations.get(selected.get());
+    if(state==null||!state.valid(selected.get())||!state.observed.optBoolean("seekable"))return;
+    try{CarController.command(new org.json.JSONObject().put("action","seekBy").put("epoch",state.epoch).put("request",state.request).put("seconds",seconds));}catch(org.json.JSONException ignored){}
+   }
    public void onSeekTo(long position){seek(position);}
    public void onPlayFromMediaId(String id,Bundle extras){if(CURRENT.equals(id))command(true);}
   });
@@ -79,7 +86,7 @@ public final class MediaCardService extends MediaBrowserServiceCompat {
    if(state.observed.optJSONObject("item")!=null)actions|=PlaybackStateCompat.ACTION_STOP;
    if(state.observed.optBoolean("next"))actions|=PlaybackStateCompat.ACTION_SKIP_TO_NEXT;
    if(state.observed.optBoolean("previous"))actions|=PlaybackStateCompat.ACTION_SKIP_TO_PREVIOUS;
-   if(state.observed.optBoolean("seekable"))actions|=PlaybackStateCompat.ACTION_SEEK_TO;
+   if(state.observed.optBoolean("seekable"))actions|=PlaybackStateCompat.ACTION_SEEK_TO|PlaybackStateCompat.ACTION_FAST_FORWARD|PlaybackStateCompat.ACTION_REWIND;
   }
   String phase=now?state.observed.optString("phase"):"";
   int playback=!now?PlaybackStateCompat.STATE_NONE:Arrays.asList("loading","buffering","seeking","recovering").contains(phase)?PlaybackStateCompat.STATE_BUFFERING:"error".equals(phase)?PlaybackStateCompat.STATE_ERROR:"ended".equals(phase)||"idle".equals(phase)?PlaybackStateCompat.STATE_STOPPED:state.playing?PlaybackStateCompat.STATE_PLAYING:PlaybackStateCompat.STATE_PAUSED;

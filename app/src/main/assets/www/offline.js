@@ -99,7 +99,27 @@ window.Offline=(()=>{
   for(const tab of document.querySelectorAll('[data-offline-tab]'))tab.onclick=()=>{section=tab.dataset.offlineTab;seriesKey=null;seasonKey=null;lastRender='';if(snapshot)renderLibrary(snapshot);};
   $('offline-metered').onchange=async()=>{try{await api('downloadsettings',{metered:$('offline-metered').checked});}catch{$('offline-status').textContent=t('offlineError');}};
   $('start-fullscreen').onchange=()=>api('playprefs',{fullscreen:$('start-fullscreen').checked}).catch(()=>notice(t('offlineError')));
-  api('playprefs').then(p=>$('start-fullscreen').checked=p.fullscreen).catch(()=>{});
+  api('playprefs').then(p=>{
+   $('start-fullscreen').checked=p.fullscreen;
+   const panel=$('playback-options');
+   panel.replaceChildren();
+   for(const [key,en,ar] of [
+    ['rememberScreen','Remember fullscreen choice','تذكّر وضع الشاشة'],
+    ['nextEpisode','Next episode after 10 seconds','الحلقة التالية بعد ١٠ ثوانٍ'],
+    
+    ['qualityCap','HLS quality limit','الحد الأقصى لجودة HLS']]){
+    const label=document.createElement('label'),quality=key==='qualityCap';
+    label.className='switch';
+    const input=document.createElement(quality?'select':'input');
+    const rtl=document.documentElement.lang==='ar';
+    if(quality){
+     for(const n of [0,360,480,720,1080])input.add(new Option(n?n+'p':rtl?'تلقائي':'Auto',String(n)));
+     input.value=String(p[key]||0);
+    }else{input.type='checkbox';input.checked=!!p[key];}
+    input.onchange=()=>api('playprefs',{[key]:quality?Number(input.value):input.checked}).catch(()=>notice(t('offlineError')));
+    label.append(input,document.createTextNode(rtl?ar:en));panel.append(label);
+   }
+  }).catch(()=>{});
   $('offline-season').onclick=()=>enqueue(seasonItems());
   setInterval(()=>{if(pageOpen&&!operation&&!launching)refresh();seasonState();},2000);
  }
